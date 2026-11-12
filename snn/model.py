@@ -7,7 +7,7 @@ from scipy import sparse
 from .params import (N, dt, tau_m, R, v_rest, v_th, v_reset, tau_ref, tau_s, p_in,
                      default_net, default_conn, default_g, default_I0)
 
-ROLES = ("connectivity", "input_matrix", "input", "target", "trial", "cv")
+ROLES = ("connectivity", "input_matrix", "input", "target", "trial", "cv", "phase")
 
 
 def make_rng(role, *ids):
@@ -76,18 +76,22 @@ def build_network(args, k=1):
                    build_input_matrix(args.net, k), args.I0)
 
 
-def initial_state(net_id, trial_id, I0):
-    """Uniform firing-phase initialization. Each neuron is placed at a random
-    phase theta ~ U(0, T) of the periodic cycle it would follow under I0 alone:
-    integrating from V_reset for theta < T_int, or in the refractory period
-    otherwise. I starts at I0; `refrac` counts remaining steps."""
+def initial_state(net_id, trial_id, I0, n_trials=1):
+    """Uniform firing-phase initialization, stratified over the trials of a
+    network. The firing cycle under I0 alone (period T, refractory period
+    included) is cut into n_trials equal intervals; across the trials each
+    neuron takes one phase from every interval, in an order given by its own
+    random permutation (drawn from the network id, so identical in every
+    trial), at a uniform position inside the interval (drawn per trial). With
+    n_trials = 1 the phase is uniform over the whole cycle."""
     v_inf = v_rest + R * I0
     if v_inf <= v_th:
         raise ValueError(f"I0 = {I0} nA does not drive the neurons to threshold")
     t_int = tau_m * np.log((v_inf - v_reset) / (v_inf - v_th))
     period = t_int + tau_ref
-    rng = make_rng("trial", net_id, trial_id)
-    theta = rng.uniform(0.0, period, N)
+    order = make_rng("phase", net_id).permuted(np.tile(np.arange(n_trials), (N, 1)), axis=1)
+    u = make_rng("trial", net_id, trial_id).uniform(0.0, 1.0, N)
+    theta = period / n_trials * (order[:, trial_id] + u)
     integrating = theta < t_int
     v = np.where(integrating, v_inf + (v_reset - v_inf) * np.exp(-theta / tau_m), v_reset)
     remaining = np.where(integrating, 0.0, period - theta)

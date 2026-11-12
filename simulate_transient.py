@@ -24,7 +24,7 @@ def main():
         return
 
     net = build_network(args)
-    states = [simulate(net, initial_state(args.net, trial, args.I0), None, args.transient)[1]
+    states = [simulate(net, initial_state(args.net, trial, args.I0, args.n_trials), None, args.transient)[1]
               for trial in range(args.n_trials)]
     store.save("transient", params,
                **{key: np.array([state[key] for state in states]) for key in states[0]})
