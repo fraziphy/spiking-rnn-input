@@ -5,7 +5,7 @@ import numpy as np
 from scipy import sparse
 
 from .params import (N, dt, tau_m, R, v_rest, v_th, v_reset, tau_ref, tau_s, p_in,
-                    init_t_max, init_a_max, default_net, default_conn, default_g, default_I0)
+                     default_net, default_conn, default_g, default_I0)
 
 ROLES = ("connectivity", "input_matrix", "input", "target", "trial", "cv")
 
@@ -76,16 +76,24 @@ def build_network(args, k=1):
                    build_input_matrix(args.net, k), args.I0)
 
 
-def initial_state(net_id, trial_id):
-    """Random state before the transient (spec 1.5). `refrac` counts steps. The
-    current is the sum of two uniform draws (recurrent and external component),
-    each with its own maximum."""
+def initial_state(net_id, trial_id, I0):
+    """Uniform firing-phase initialization. Each neuron is placed at a random
+    phase theta ~ U(0, T) of the periodic cycle it would follow under I0 alone:
+    integrating from V_reset for theta < T_int, or in the refractory period
+    otherwise. I starts at I0; `refrac` counts remaining steps."""
+    v_inf = v_rest + R * I0
+    if v_inf <= v_th:
+        raise ValueError(f"I0 = {I0} nA does not drive the neurons to threshold")
+    t_int = tau_m * np.log((v_inf - v_reset) / (v_inf - v_th))
+    period = t_int + tau_ref
     rng = make_rng("trial", net_id, trial_id)
-    t_max = rng.uniform(*init_t_max)
-    a_rec, a_ext = rng.uniform(*init_a_max, 2)
-    return {"v": np.full(N, v_reset),
-            "refrac": np.ceil(rng.uniform(0.0, t_max, N) / dt).astype(int),
-            "I": rng.uniform(-a_rec, a_rec, N) + rng.uniform(-a_ext, a_ext, N),
+    theta = rng.uniform(0.0, period, N)
+    integrating = theta < t_int
+    v = np.where(integrating, v_inf + (v_reset - v_inf) * np.exp(-theta / tau_m), v_reset)
+    remaining = np.where(integrating, 0.0, period - theta)
+    return {"v": v,
+            "refrac": np.ceil(remaining / dt).astype(int),
+            "I": np.full(N, float(I0)),
             "spiked": np.zeros(N, dtype=bool),
             "t": 0.0}
 

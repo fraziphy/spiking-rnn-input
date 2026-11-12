@@ -16,10 +16,6 @@ tau_s = 5.0           # ms, synaptic time constant
 p_in = 0.1            # probability of an input connection
 rho_min = 0.7         # minimal |correlation| between a copied feature and its source
 
-# initial state (spec 1.5)
-init_t_max = (100.0, 500.0)   # ms, range of the per-trial maximal refractory timer
-init_a_max = (0.0, 100.0)     # nA, range of the per-trial maximum of each initial current
-
 # durations and trials (spec 1.5, 2, 3)
 t_transient = 1000.0  # ms, discarded before every recording
 t_stim = 250.0        # ms, stimulated trial

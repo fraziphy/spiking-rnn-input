@@ -31,7 +31,7 @@ def main():
         return
 
     net = build_network(args)
-    _, state = simulate(net, initial_state(args.net, 0), None, args.transient)
+    _, state = simulate(net, initial_state(args.net, 0, args.I0), None, args.transient)
     (times, neurons), _ = simulate(net, state, None, args.duration)
     rates = rates_from_spikes(times, neurons, args.duration, args.kernel)
     arrays = {"rates": firing_rates(neurons, args.duration), "cv": isi_cv(times, neurons),
