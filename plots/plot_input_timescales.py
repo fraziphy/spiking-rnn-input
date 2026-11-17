@@ -15,16 +15,16 @@ GS = G_LISTS["G18"]
 CONN = "p0.1"
 I0 = 1.6                                        # nA
 A = 0.5                                         # nA, amplitude of the slow and fast sets
-BROADBAND = [(2, 0.2, "input 1"), (3, 0.2, "input 2"), (1, 0.1, "input 3"),
-             (4, 0.1, "input 4"), (4, 0.3, "input 4, 3× amp")]     # (set, amplitude, label)
-SLOW_INPUTS, FAST_INPUTS = range(10, 30), range(30, 50)
-SLOW_TARGETS, FAST_TARGETS = range(50, 60), range(70, 80)
-TRANSFORMATION_INPUTS = {"slow": 19, "fast": 36}
+BROADBAND = [(2, 0.1, "slow"), (3, 0.1, "middle"), (4, 0.1, "fast"), (1, 0.062, "4-52 Hz"),
+             (2, 0.3, "slow, 3× amp"), (1, 0.186, "4-52 Hz, 3× amp")]   # (set, amplitude, label)
+SLOW_INPUTS, FAST_INPUTS = range(10, 50), range(50, 90)
+SLOW_TARGETS, FAST_TARGETS = range(90, 110), range(110, 130)
+TRANSFORMATION_INPUTS = {"slow": 10, "fast": 50}
 RANKS = [1, 2, 3, 5, 7, 10]
-RANK_INPUTS = {"slow": [13, 16, 19, 22, 26], "fast": [31, 36, 37, 43, 48]}
-RANK_TARGETS = {"slow": range(50, 55), "fast": range(70, 75)}
+RANK_INPUTS = {"slow": list(range(10, 15)), "fast": list(range(50, 55))}
+RANK_TARGETS = {"slow": range(90, 95), "fast": range(110, 115)}
 COLOR = {"slow": SLOW, "fast": FAST}
-BROADBAND_COLORS = ["#3aa6b9", "#ef8a2f", "#5aa02c", "#8c564b", "#8e5bbd"]
+BROADBAND_COLORS = ["#3b6fb6", "#5aa02c", "#c9453d", "#8c564b", "#8e5bbd", "#ef8a2f"]
 
 
 def encoding(conn, gs, spec):
@@ -99,7 +99,7 @@ ax_x2.axis("off")
 for (s, a, label), rows, color in zip(BROADBAND, broadband, BROADBAND_COLORS):
     ax_b.plot(GS, rows.mean(axis=0), color=color, label=label)
 for i, ((s, a, label), color) in enumerate(zip(BROADBAND, BROADBAND_COLORS)):
-    trace(ax_b, set_spec(s, a), color, 1.08, 0.82 - 0.2 * i, w=0.35, label=label)
+    trace(ax_b, set_spec(s, a), color, 1.08, 0.85 - 0.17 * i, w=0.35, h=0.09, label=label)
 ax_b.set_xlabel("Coupling strength g (nA)")
 ax_b.set_ylabel("Encoding accuracy R²")
 ax_b.set_title("b")
@@ -153,6 +153,4 @@ for j, error in enumerate((None, "sd", "sem")):
                            "sem": "± s.e.m. over networks"}[error])
 save(fig2, "input_timescales_errorbars")
 report_missing()
-from common import MISSING
-print("\n".join(MISSING))
 plt.show()

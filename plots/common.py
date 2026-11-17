@@ -28,11 +28,13 @@ mpl.rcParams.update({"font.size": 9, "axes.spines.top": False, "axes.spines.righ
 
 
 def sweep_lib():
-    """The G lists and the frequency sets of sweeps/sweep_lib.sh:
-    {"G18": [...], ...}, {set number: (frequencies, seed id)}."""
+    """The G lists of sweeps/sweep_lib.sh and the frequency sets of
+    sweeps/signals.sh: {"G18": [...], ...}, {set number: (frequencies, seed id)}."""
     text = (ROOT / "sweeps" / "sweep_lib.sh").read_text()
     g_lists = {name: [float(v) for v in values.split()]
-               for name, values in re.findall(r"^(G\d+)=\(([^)]*)\)", text, flags=re.M)}
+               for name, values in re.findall(r"^(G\w+)=\(([^)]*)\)", text, flags=re.M)}
+    lines = (ROOT / "sweeps" / "signals.sh").read_text().splitlines()
+    text = "\n".join(line for line in lines if not line.startswith("#"))
     sets = {int(n): (f, int(i))
             for n, f, i in re.findall(r"SET_F\[(\d+)\]=([\d,]+);\s*SET_ID\[\d+\]=(\d+)", text)}
     return g_lists, sets

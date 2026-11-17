@@ -68,13 +68,13 @@ I0S=(1.8)
 multifeature_inputs 4:4:52 5 "1 2 3 4 5" 30
 run_dimensionality 4:4:52
 
-# --- Different frequency content: broadband sets 2-4, slow set 19, fast set 36
+# --- Different frequency content: broadband sets 2-4, slow input 10, fast input 50
 #==============================================================
 NETS=(0)
 CONNS=(p0.1)
 GS=(1)
 I0S=(1.8)
-for number in 2 3 4 19 36; do
+for number in 2 3 4 10 50; do
     multifeature_inputs "${SET_F[$number]}" 5 "1 2 3 4 5" 30
     run_dimensionality "${SET_F[$number]}"
 done
