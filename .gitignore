@@ -3,3 +3,4 @@ logs/
 figures/
 __pycache__/
 *.tmp.npz
+*.ipynb
