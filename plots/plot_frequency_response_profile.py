@@ -1,114 +1,406 @@
-"""Frequency response (run_frequency_response_profile.sh): encoding R^2 of
-single sinusoids, 4-160 Hz, versus coupling and connectivity rank.
+"""Main Figure 2: frequency response (run_frequency_response_profile.sh), the
+encoding R^2 of single sinusoids, 4-160 Hz.
 
-Resonance index: for every network realization, the profile R^2(f) is fitted
-with a stretched exponential B(f) = a exp(-(f/tau)^beta) + c and the residual
-RMS P = sqrt(mean_f (R^2(f) - B(f))^2) is taken; P is averaged over the
-realizations (mean and s.e.m.). Figures: the profiles of the unstructured
-network stacked by g, P versus g per rank, and a heatmap of P over (g, rank)."""
+a   input -> SRNN -> evoked spikes -> decoder -> reconstruction. The drawings
+    are added by hand; printed here are the 12-Hz input, the input with its
+    reconstruction on one held-out trial, and the text of the stages
+b   frequency-response profiles of the unstructured network stacked by coupling,
+    coloured by their resonance index (the colour scale of e); dashed: the
+    stretched-exponential fit of the mean profile
+c   profiles at one coupling for different input amplitudes
+d   profiles at one coupling for different connectivity ranks
+e   heatmap of the resonance index over coupling and connectivity rank
+
+Resonance index: for every network realization the profile R^2(f) is fitted
+with a stretched exponential F(f) = a exp(-(f/f0)^beta) + c, and
+P = sqrt(mean_f (R^2(f) - F(f))^2); P is then averaged over the realizations.
+
+Colour scale of P: piecewise linear, with two breaks at the P of the
+unstructured network at the couplings G_BREAKS, so that each of the three
+ranges of P takes one third of the colormap. The breaks are printed.
+
+Without coupling (g = 0) the connectivity plays no role: the files of the
+unstructured network at g = 0 are the g = 0 point of every connectivity.
+
+The sweep deletes the spikes, so the example of panel a is simulated here on
+every run, starting from the transient states saved by the sweep for that
+network (data/transient/); the readout is trained on all outer folds but the
+first and applied to the first. Nothing is saved in data/. While adjusting the
+layout, SIMULATE_EXAMPLE = False skips it (only the input is then drawn).
+
+The script is written panel by panel. Every axes is created by one line,
+    ax = axes_mm(fig, left, top, width, height)
+with the position of its top left corner and its size in mm. Every data file
+that was not found is printed at the end.
+"""
+import argparse
+
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.colors import FuncNorm, ListedColormap
 from scipy.optimize import least_squares
 
-from common import G_LISTS, decoded, curves, save, report_missing
+from common import (G_LISTS, MISSING, FONT, FONT_SMALL, FONT_TINY, figure, axes_mm, label_mm,
+                    text_mm, network, decoded, save, report_missing)
+from snn import store
+from snn.inputs import parse_spec, make_signal
+from snn.model import build_network, simulate, make_rng
+from snn.params import dt, t_stim, n_inner, n_outer
+from snn.readout import rates_from_spikes, split_fold, choose_lambda
 
 # --- values of the sweep (keep in step with run_frequency_response_profile.sh)
 NETS = range(5)
-GS = G_LISTS["G17"]
-RANKS = [1, 2, 3, 5, 7, 10]
-UNSTRUCTURED = "p0.1"                           # shown as rank 1000
+GS = [0.0] + G_LISTS["G16"]                     # nA; g = 0 is shared by all connectivities
+RANKS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+UNSTRUCTURED = "p0.1"
 I0 = 1.6                                        # nA
-A = 0.3                                        # nA
+A = 0.3                                         # nA, amplitude of the main sweep
 FREQS = np.arange(4, 161, 2)                    # Hz
 
+# --- panel a: the example
+SIMULATE_EXAMPLE = False                         # False: skip the simulation of the example
+EXAMPLE = {"net": 0, "conn": UNSTRUCTURED, "g": 1.2, "I0": I0}
+EXAMPLE_INPUT = "sinusoid:f=12,A=0.3"
 
-def stretched_exponential(f, a, tau, beta, c):
-    return a * np.exp(-(f / tau) ** beta) + c
+# --- panel b: the couplings of the stacked profiles
+GS_STACKED = [0, 0.1, 0.15, 0.2, 0.6, 1.2, 2.4, 3.4, 7, 10]
+
+# --- panel c: input amplitudes at one coupling (nA: networks of the sweep)
+G_AMPLITUDES = 0.1                              # nA
+AMPLITUDES = {0.05: [0], 0.1: [0], 0.3: [0], 1: [0]}
+
+# --- panel d: connectivity ranks at one coupling
+G_RANKS = 1.2                                   # nA
+RANKS_SHOWN = [1, 2, 3]
+
+# --- panel e: the heatmap
+G_TICKS = [0.1, 0.3, 1.2, 5, 20]                # nA, the couplings that get a tick
+
+# --- the resonance index and its colours, shared by the profiles of b and the heatmap of e
+INDEX_NAME = "Resonance index $P$"
+CMAP_P = ListedColormap(plt.cm.magma_r(np.linspace(0.08, 0.8, 256)))
+G_BREAKS = [2.4, 0.3]                           # nA: low | middle and middle | high range of P
+
+UNSTRUCTURED_LABEL = f"unstructured network ($p$ = {UNSTRUCTURED[1:]})"
+RECONSTRUCTION = "grey"                      # color of the reconstructed input
+BLUE = "#0059b3"                                # color of the unstructured network among ranks
+
+
+# =============================================================================
+# DATA
+# =============================================================================
+
+PROFILES = {}                                   # profiles already read
+
+
+def profiles(conn, g, amplitude=A, nets=NETS):
+    """R^2 versus frequency of each network, array (nets, freqs)."""
+    if g == 0:                                  # no coupling: the files of the unstructured network
+        conn = UNSTRUCTURED
+    key = (conn, g, amplitude, tuple(nets))
+    if key not in PROFILES:
+        PROFILES[key] = np.array([[decoded(net, conn, g, I0, f"sinusoid:f={f},A={amplitude:g}")
+                                   for f in FREQS] for net in nets])
+    return PROFILES[key]
+
+
+def stretched_exponential(f, a, f0, beta, c):
+    return a * np.exp(-(f / f0) ** beta) + c
 
 
 def fit_baseline(f, r2):
     """Least-squares fit of the stretched exponential from several starts;
-    returns B(f) on the same frequencies."""
+    returns F(f) on the same frequencies."""
     ok = np.isfinite(r2)
     lower, upper = [0, 1, 0.1, -0.5], [2, 500, 5, 1]
-    starts = [[max(r2[ok][0] - r2[ok][-1], 0.01), tau, beta, r2[ok][-1]]
-              for tau in (10, 30, 100) for beta in (0.5, 1, 2)]
+    starts = [[max(r2[ok][0] - r2[ok][-1], 0.01), f0, beta, r2[ok][-1]]
+              for f0 in (10, 30, 100) for beta in (0.5, 1, 2)]
     best = min((least_squares(lambda p: stretched_exponential(f[ok], *p) - r2[ok],
                               x0=np.clip(s, lower, upper), bounds=(lower, upper))
                 for s in starts), key=lambda result: result.cost)
     return stretched_exponential(f, *best.x)
 
 
-def profiles(conn, g):
-    """R^2 versus frequency, array (nets, freqs)."""
-    return curves(NETS, FREQS, lambda net, f: decoded(net, conn, g, I0, f"sinusoid:f={f},A={A}"))
+def resonance_index(per_net):
+    """P of each realization: RMS of the residuals of its profile from its own
+    fit; NaN for a realization with fewer than 10 frequencies."""
+    P = np.full(len(per_net), np.nan)
+    for i, row in enumerate(per_net):
+        if np.isfinite(row).sum() >= 10:
+            P[i] = np.sqrt(np.nanmean((row - fit_baseline(FREQS, row)) ** 2))
+    return P
 
 
-def residual_rms(per_net):
-    """P of each realization: RMS of the residuals from its own fit."""
-    return np.array([np.sqrt(np.nanmean((row - fit_baseline(FREQS, row)) ** 2)) for row in per_net])
+def example_reconstruction():
+    """Simulates the trials of the example from the saved transient states, trains
+    the readout as decode.py does (same rates, same folds, lambda by the same
+    inner cross-validation) on all outer folds but the first, and reconstructs
+    the input on the trials of the first fold. Nothing is saved.
+    Returns None if the transient file is missing, else a dict with the signal
+    (T,), the reconstructions (held-out trials, T), their R^2 per trial, the R^2
+    of the fold and lambda."""
+    params = network(**EXAMPLE)
+    if not store.path("transient", params).exists():
+        MISSING.append(store.path("transient", params).name)
+        return None
+    states = store.load("transient", params)
+    n_trials = len(states["t"])
+    signal = make_signal(parse_spec(EXAMPLE_INPUT), "input", t_stim)        # (T, 1)
+    net = build_network(argparse.Namespace(**EXAMPLE), signal.shape[1])
+
+    rng = make_rng("cv", EXAMPLE["net"])                        # the folds of fit_readout_cv
+    inner, outer = (np.array_split(rng.permutation(n_trials), k) for k in (n_inner, n_outer))
+    test = outer[0]
+
+    print(f"panel a: simulating {n_trials} trials of {t_stim:g} ms (nothing is saved)", flush=True)
+    G, b, X_test = [], [], {}
+    for trial in range(n_trials):
+        state = {key: value[trial] for key, value in states.items()}
+        (times, neurons), _ = simulate(net, state, signal, t_stim)
+        rates = rates_from_spikes(times, neurons, t_stim)
+        X = np.column_stack([rates, np.ones(len(rates))])
+        G.append(X.T @ X)
+        b.append(X.T @ signal)
+        if trial in test:
+            X_test[trial] = X
+        if (trial + 1) % 10 == 0:
+            print(f"  trial {trial + 1}/{n_trials}", flush=True)
+    G_all, b_all = sum(G), sum(b)
+
+    folds = [split_fold(G, b, G_all, b_all, fold, signal) for fold in inner]
+    lam = choose_lambda(folds, np.array([0]))
+    G_train = G_all - sum(G[i] for i in test)
+    b_train = b_all - sum(b[i] for i in test)
+    W = np.linalg.solve(G_train + lam * np.eye(len(G_train)), b_train)
+
+    y = signal[:, 0]
+    reconstructions = np.array([(X_test[trial] @ W)[:, 0] for trial in test])
+    ss_tot = ((y - y.mean()) ** 2).sum()
+    r2_trials = 1 - ((reconstructions - y) ** 2).sum(axis=1) / ss_tot
+    return {"signal": y, "reconstructions": reconstructions, "r2_trials": r2_trials,
+            "r2_fold": r2_trials.mean(), "lam": lam, "trials": test}
 
 
-# --- data
+# --- resonance index of every coupling and connectivity: (g, connectivity, net)
 conns = [f"rank{r}" for r in RANKS] + [UNSTRUCTURED]
-labels = [str(r) for r in RANKS] + ["1000 (unstr.)"]
-P = np.full((len(GS), len(conns), len(NETS)), np.nan)         # (g, connectivity, net)
-unstructured = {}
+conn_labels = [str(r) for r in RANKS] + ["unstr.\n($p$ = 0.1)"]
+P = np.full((len(GS), len(conns), len(NETS)), np.nan)
 for i, g in enumerate(GS):
-    print(f"g = {g:g}", flush=True)
+    print(f"reading the profiles of g = {g:g} nA", flush=True)
     for j, conn in enumerate(conns):
-        rows = profiles(conn, g)
-        if conn == UNSTRUCTURED:
-            unstructured[g] = rows
-        if np.isfinite(rows).any():
-            P[i, j] = residual_rms(rows)
-P_mean, P_sem = np.nanmean(P, axis=2), np.nanstd(P, axis=2) / np.sqrt(len(NETS))
+        P[i, j] = resonance_index(profiles(conn, g))
+P_mean = np.nanmean(P, axis=2)
+P_sem = np.nanstd(P, axis=2, ddof=1) / np.sqrt(np.isfinite(P).sum(axis=2))
 
-# --- figure 1: stacked profiles of the unstructured network, with the fit of the mean
-fig, ax = plt.subplots(figsize=(5, 0.75 * len(GS) + 1))
-colors = plt.cm.plasma(np.linspace(0.1, 0.9, len(GS)))
-step = 1.1
-for i, (g, color) in enumerate(zip(GS, colors)):
-    mean = np.nanmean(unstructured[g], axis=0)
-    base = i * step
-    ax.fill_between(FREQS, base, base + mean, color=color, alpha=0.6, lw=0)
-    ax.plot(FREQS, base + mean, color=color, lw=1)
-    ax.plot(FREQS, base + fit_baseline(FREQS, mean), color="k", lw=0.6, ls="--")
-    ax.text(FREQS[-1], base + 0.5, f"g = {g:g}", ha="right", va="center", fontsize=8)
-ax.plot([0, 0], [0, 1], color="k", lw=1.5, clip_on=False)
-ax.text(-3, 0, "0", ha="right", va="center", fontsize=8)
-ax.text(-3, 1, "1", ha="right", va="center", fontsize=8)
-ax.set_yticks([])
-ax.spines["left"].set_visible(False)
-ax.set_xlabel("Input frequency (Hz)")
-ax.set_ylabel("Input reconstruction accuracy R²  (dashed: stretched-exponential fit)")
-ax.set_title(f"unstructured network ({UNSTRUCTURED}), mean over {len(NETS)} realizations")
-save(fig, "frequency_response_profiles")
+# --- colour scale of P: three ranges, each on one third of the colormap
+P_unstructured = P_mean[:, conns.index(UNSTRUCTURED)]
+P_low, P_high = (P_unstructured[GS.index(g)] for g in G_BREAKS)
+P_max = np.nanmax(P_mean) if np.isfinite(P_mean).any() else 1.0
+if not 0 < P_low < P_high < P_max:              # e.g. missing data: an ordinary linear scale
+    print("the breaks of the colour scale are not ordered: linear scale instead")
+    P_low, P_high = P_max / 3, 2 * P_max / 3
+knots_P, knots_color = [0, P_low, P_high, P_max], [0, 1 / 3, 2 / 3, 1]
+norm_P = FuncNorm((lambda x: np.interp(x, knots_P, knots_color),
+                   lambda c: np.interp(c, knots_color, knots_P)), vmin=0, vmax=P_max)
+print(f"colour scale of P: breaks at P = {P_low:.4f} and {P_high:.4f}, maximum {P_max:.4f}")
 
-# --- figure 2: residual RMS versus g per rank
-fig, ax = plt.subplots(figsize=(5, 3.6))
-greys = list(plt.cm.Greys(np.linspace(0.35, 1, len(RANKS)))) + ["C0"]
-for j, (label, color) in enumerate(zip(labels, greys)):
-    ax.errorbar(GS, P_mean[:, j], P_sem[:, j], color=color, marker="o", ms=3, lw=1.2,
-                capsize=2, label=f"R = {label}")
-ax.set_xscale("log")
-ax.set_xlabel("Coupling strength g (nA)")
-ax.set_ylabel("Residual RMS P (mean ± s.e.m.)")
-ax.legend(ncol=2)
-save(fig, "frequency_response_resonance_vs_g")
+example = example_reconstruction() if SIMULATE_EXAMPLE else None
 
-# --- figure 3: heatmap of the residual RMS over (g, rank)
-fig, ax = plt.subplots(figsize=(4.5, 5))
-im = ax.imshow(P_mean, origin="lower", aspect="auto", cmap="magma")
-ax.set_xticks(range(len(conns)), labels, rotation=45, ha="right")
-ax.set_yticks(range(len(GS)), [f"{g:g}" for g in GS])
-ax.set_xlabel("Connectivity rank R")
-ax.set_ylabel("Coupling strength g (nA)")
-fig.colorbar(im, ax=ax, label="Residual RMS P")
-save(fig, "frequency_response_resonance_heatmap")
 
-np.savez(FIGURES_DATA := "figures/frequency_response_resonance.npz", g=GS, conns=conns,
-         P=P, P_mean=P_mean, P_sem=P_sem)
-print(f"saved {FIGURES_DATA}")
+# =============================================================================
+# FIGURE: 180 mm wide, 158 mm high; all positions below in mm from the top left
+# =============================================================================
+fig = figure("double", 138, layout="none")
+t = np.arange(round(t_stim / dt)) * dt          # ms
+
+# =============================================================================
+# PANEL a: input -> SRNN -> evoked spikes -> decoder -> reconstruction
+# (the drawings are added by hand; only the two signals and the text are printed)
+# =============================================================================
+label_mm(fig, 4, 2, "a")
+# A_TOP, A_WIDTH, A_HEIGHT = 14.0, 10.0, 9.0      # mm; the two signal axes have the same size
+# ax_a_input = axes_mm(fig, 6, A_TOP, A_WIDTH, A_HEIGHT)
+# ax_a_output = axes_mm(fig, 80, A_TOP, A_WIDTH, A_HEIGHT)
+#
+# input_signal = make_signal(parse_spec(EXAMPLE_INPUT), "input", t_stim)[:, 0]
+# ax_a_input.plot(t, input_signal, color="k", lw=0.8)
+# # --- the input amplitude A: zero line, and a double arrow from zero to the peak
+# amplitude = np.abs(input_signal).max()
+# # ax_a_input.plot([-18, t_stim], [0, 0], color="0.6", lw=0.4, ls=(0, (2, 2)), clip_on=False, zorder=0)
+# ax_a_input.annotate("", xy=(-20, amplitude), xytext=(-20, 0), annotation_clip=False,
+#                     arrowprops=dict(arrowstyle="<->", color="k", lw=0.4, shrinkA=0, shrinkB=0,
+#                                     mutation_scale=4))
+# ax_a_input.text(-27, amplitude / 2, "$h$", ha="right", va="center", fontsize=FONT_SMALL)
+# # --- the input frequency f: a double arrow over one period, from the first peak to the second
+# period = 1000 / parse_spec(EXAMPLE_INPUT)["f"][0]           # ms
+# ax_a_input.annotate("", xy=(1.25 * period, 1.25 * amplitude), xytext=(0.25 * period, 1.25 * amplitude),
+#                     annotation_clip=False,
+#                     arrowprops=dict(arrowstyle="<->", color="k", lw=0.4, shrinkA=0, shrinkB=0,
+#                                     mutation_scale=4))
+# ax_a_input.text(0.75 * period, 1.35 * amplitude, "$1/f$", ha="center", va="bottom", fontsize=FONT_SMALL)
+# # --- the duration of the stimulus: a double arrow under the whole trace
+# ax_a_input.annotate("", xy=(t_stim, -1.3 * amplitude), xytext=(0, -1.3 * amplitude),
+#                     annotation_clip=False,
+#                     arrowprops=dict(arrowstyle="<->", color="k", lw=0.4, shrinkA=0, shrinkB=0,
+#                                     mutation_scale=4))
+# ax_a_input.text(t_stim / 2, -1.4 * amplitude, f"{t_stim:g} ms", ha="center", va="top", fontsize=FONT_SMALL)
+# ax_a_output.plot(t, input_signal, color="k", lw=0.8, label="input")
+# if example is not None:
+#     shown = 0                                   # which of the held-out trials is drawn
+#     ax_a_output.plot(t, example["reconstructions"][shown], color=RECONSTRUCTION, lw=0.6,
+#                      label="reconstructed input")
+#     ax_a_output.text(0.5, -0.05, f"$R^2$ = {example['r2_trials'][shown]:.2f}",
+#                      transform=ax_a_output.transAxes, ha="center", va="top", fontsize=FONT_TINY)
+#     print(f"panel a: {EXAMPLE_INPUT}, net {EXAMPLE['net']}, {EXAMPLE['conn']}, "
+#           f"g = {EXAMPLE['g']:g} nA, I0 = {EXAMPLE['I0']:g} nA, lambda = {example['lam']:.3g}")
+#     print(f"  trial drawn: {example['trials'][shown]}, R2 = {example['r2_trials'][shown]:.3f}")
+#     print(f"  R2 of each held-out trial: {np.round(example['r2_trials'], 3)}; "
+#           f"of the fold: {example['r2_fold']:.3f}")
+#     print(f"  R2 of the sweep (mean over its {n_outer} folds): "
+#           f"{decoded(EXAMPLE['net'], EXAMPLE['conn'], EXAMPLE['g'], EXAMPLE['I0'], EXAMPLE_INPUT):.3f}")
+#
+# y_limit = 1.6 * np.abs(input_signal).max()      # the same scale in both axes
+# for ax in (ax_a_input, ax_a_output):
+#     ax.set_xlim(0, t_stim)
+#     ax.set_ylim(-y_limit, y_limit)
+#     ax.axis("off")
+# ax_a_output.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=FONT_TINY,
+#                    borderaxespad=0, labelspacing=0.2, handlelength=1.5)
+#
+# # --- headings of the stages (left, top in mm)
+# text_mm(fig, 14, 6, "Input", ha="center", fontsize=FONT)
+# text_mm(fig, 38, 6, "SRNN", ha="center", fontsize=FONT)
+# text_mm(fig, 60, 6, "Evoked spikes", ha="center", fontsize=FONT)
+# text_mm(fig, 80, 6, "Decoder", ha="center", fontsize=FONT)
+# # --- labels of the drawing of the spikes
+# text_mm(fig, 52, 12, "Trials", ha="center", fontsize=FONT_SMALL)
+# text_mm(fig, 60, 34, "Time", ha="center", fontsize=FONT_SMALL)
+# text_mm(fig, 70, 23, "Neuron", ha="center", fontsize=FONT_SMALL)
+
+# =============================================================================
+# PANEL b: profiles of the unstructured network stacked by coupling
+# =============================================================================
+label_mm(fig, 102, 2, "b")
+ax_b = axes_mm(fig, 114, 9, 52, 119)
+
+step = 1.15                                     # vertical distance of the profiles, in units of R^2
+for k, g in enumerate(GS_STACKED):
+    mean = np.nanmean(profiles(UNSTRUCTURED, g), axis=0)
+    color = CMAP_P(norm_P(P_mean[GS.index(g), conns.index(UNSTRUCTURED)]))
+    base = k * step
+    ax_b.fill_between(FREQS, base, base + mean, color=color, lw=0)
+    ax_b.plot(FREQS, base + mean, color="k", lw=0.5)
+    if np.isfinite(mean).sum() >= 10:           # dashed: the fit of the mean profile
+        ax_b.plot(FREQS, base + fit_baseline(FREQS, mean), color="k", lw=0.5, ls=(0, (3, 2)))
+    ax_b.annotate(f"$g$ = {g:g} nA", xy=(FREQS[-1], base + 0.6), xytext=(-33, 0),
+                  textcoords="offset points", ha="left", va="baseline", fontsize=FONT_SMALL)
+
+# --- scale bars of R^2 (0 to 1, with caps) on the lowest, a middle and the highest profile
+for k in (0, len(GS_STACKED) // 2, len(GS_STACKED) - 1):
+    base = k * step
+    ax_b.plot([-3, -3], [base, base + 1], color="k", lw=0.8, marker="_", ms=4, mew=0.8,
+              clip_on=False)
+    ax_b.text(-7, base, "0", ha="right", va="center", fontsize=FONT_SMALL)
+    ax_b.text(-7, base + 1, "1", ha="right", va="center", fontsize=FONT_SMALL)
+
+# --- arrow of increasing coupling with the three regimes (positions in fractions of the axes)
+x_arrow = 1.04
+ax_b.annotate("", xy=(x_arrow, 1.0), xytext=(x_arrow, 0.0), xycoords="axes fraction",
+              arrowprops=dict(arrowstyle="->", color="k", lw=0.8, shrinkA=0, shrinkB=0,
+                              mutation_scale=7), annotation_clip=False)
+ax_b.text(x_arrow + 0.03, 0.20, "Low coupling strength $g$\nSingle-neuron regime", transform=ax_b.transAxes, rotation=90,
+          ha="left", va="center", multialignment="center", linespacing=2.2, fontsize=FONT_SMALL)
+ax_b.text(x_arrow + 0.03, 0.55, "\nTransition", transform=ax_b.transAxes, rotation=90,
+          ha="left", va="center", multialignment="center", linespacing=2.2, fontsize=FONT_SMALL)
+ax_b.text(x_arrow + 0.03, 0.85, "High coupling strength $g$\nCollective regime", transform=ax_b.transAxes, rotation=90,
+          ha="left", va="center", multialignment="center", linespacing=2.2, fontsize=FONT_SMALL)
+
+ax_b.set_xlim(0, FREQS[-1])
+ax_b.set_ylim(0, len(GS_STACKED) * step)
+ax_b.set_yticks([])
+ax_b.spines["left"].set_visible(False)
+ax_b.set_xlabel("Input frequency $f$ (Hz)")
+ax_b.set_ylabel("Input reconstruction accuracy $R^2$")
+ax_b.yaxis.set_label_coords(-0.12, 0.5)
+ax_b.text(0.5, 1.0, f"{UNSTRUCTURED_LABEL}\n$I_0$ = {I0:g} nA, $h$ = {A:g} nA",
+          transform=ax_b.transAxes, ha="center", va="bottom", fontsize=FONT_SMALL, linespacing=1.3)
+
+# =============================================================================
+# PANEL c: input amplitude
+# =============================================================================
+label_mm(fig, 4, 37, "c")
+ax_c = axes_mm(fig, 13, 43, 33, 23)
+
+# one line per input amplitude (mean over the networks of that amplitude); dashed: the main sweep
+colors_A = plt.cm.Greens(np.linspace(0.4, 0.95, len(AMPLITUDES)))
+for (amplitude, nets), color in zip(AMPLITUDES.items(), colors_A):
+    mean = np.nanmean(profiles(UNSTRUCTURED, G_AMPLITUDES, amplitude, nets), axis=0)
+    if amplitude == A:                          # the profile of panel b: its colour there
+        color = CMAP_P(norm_P(P_mean[GS.index(G_AMPLITUDES), conns.index(UNSTRUCTURED)]))
+    ax_c.plot(FREQS, mean, color=color, lw=0.8, ls="--" if amplitude == A else "-",
+              label=f"{amplitude:g} nA")
+
+ax_c.set_xlim(0, FREQS[-1])
+ax_c.set_xlabel("Input frequency $f$ (Hz)")
+ax_c.set_ylabel("Accuracy $R^2$")
+ax_c.legend(title="Input amplitude $h$", loc="upper right", bbox_to_anchor=(1.1, 1.02), ncol=2, fontsize=FONT_TINY,
+            title_fontsize=FONT_TINY, borderaxespad=0.2, handlelength=1.50)
+ax_c.text(0.5, 1.02, f"{UNSTRUCTURED_LABEL}, $g$ = {G_AMPLITUDES:g} nA", transform=ax_c.transAxes,
+          ha="center", va="bottom", fontsize=FONT_SMALL)
+ax_c.set_yticks([0,0.4,0.8])
+ax_c.text(0.25, 0.9, f"$I_0$ = {I0:g} nA", transform=ax_c.transAxes,
+           ha="center", va="bottom", fontsize=FONT_TINY)
+# =============================================================================
+# PANEL d: connectivity rank
+# =============================================================================
+label_mm(fig, 52, 37, "d")
+ax_d = axes_mm(fig, 61, 43, 33, 23)
+
+# one line per rank; dashed: the unstructured network
+greys = plt.cm.Greys(np.linspace(0.35, 1.0, len(RANKS_SHOWN)))
+for rank, color in zip(RANKS_SHOWN, greys):
+    mean = np.nanmean(profiles(f"rank{rank}", G_RANKS, A, [0]), axis=0)
+    ax_d.plot(FREQS, mean, color=color, lw=0.8, label=f"$R$ = {rank}")
+mean = np.nanmean(profiles(UNSTRUCTURED, G_RANKS, A, [0]), axis=0)
+color_unstr = CMAP_P(norm_P(P_mean[GS.index(G_RANKS), conns.index(UNSTRUCTURED)]))
+ax_d.plot(FREQS, mean, color=color_unstr, lw=0.8, ls="--", label=f"unstr.\n($p$ = {UNSTRUCTURED[1:]})")
+
+ax_d.set_xlim(0, FREQS[-1])
+ax_d.set_xlabel("Input frequency $f$ (Hz)")
+ax_d.set_ylabel("Accuracy $R^2$")
+ax_d.legend(title="Connectivity rank", loc="upper right", bbox_to_anchor=(1.1, 1.02), title_fontsize=FONT_TINY, fontsize=FONT_TINY, ncol=2, borderaxespad=0.2, handlelength=1.50)
+ax_d.text(0.5, 1.02, f"$g$ = {G_RANKS:g} nA, $h$ = {A:g} nA", transform=ax_d.transAxes,
+          ha="center", va="bottom", fontsize=FONT_SMALL)
+ax_d.set_yticks([0,0.4,0.8])
+ax_d.text(0.25, 0.9, f"$I_0$ = {I0:g} nA", transform=ax_d.transAxes,
+           ha="center", va="bottom", fontsize=FONT_TINY)
+# =============================================================================
+# PANEL e: heatmap of the resonance index over coupling and connectivity
+# =============================================================================
+label_mm(fig, 4, 78, "e")
+ax_e = axes_mm(fig, 13, 84, 64, 41)
+ax_e_bar = axes_mm(fig, 79, 84, 4, 41)
+
+GS_HEAT = GS[1:]                                # the heatmap without g = 0
+image = ax_e.imshow(P_mean[1:], origin="lower", aspect="auto", cmap=CMAP_P, norm=norm_P,
+                    interpolation="nearest")
+ax_e.set_xticks(range(len(conns)), conn_labels)
+ax_e.set_yticks([GS_HEAT.index(g) for g in G_TICKS], [f"{g:g}" for g in G_TICKS])
+ax_e.tick_params(length=1.5)
+for spine in ax_e.spines.values():
+    spine.set_visible(True)
+ax_e.set_xlabel("Connectivity rank $R$")
+ax_e.set_ylabel("Coupling strength $g$ (nA)")
+ax_e.text(0.5, 1.02, f"$I_0$ = {I0:g} nA, $h$ = {A:g} nA", transform=ax_e.transAxes,
+          ha="center", va="bottom", fontsize=FONT_SMALL)
+
+bar_P = fig.colorbar(image, cax=ax_e_bar, ticks=[0, 0.02, 0.08, 0.14], format="%g")
+bar_P.set_label(INDEX_NAME, fontsize=FONT)
+bar_P.ax.tick_params(labelsize=FONT_SMALL, length=1.5)
+bar_P.outline.set_linewidth(0.5)
+
+# =============================================================================
+# SAVE
+# =============================================================================
+save(fig, "main_figure_2")
 report_missing()
-plt.show()
