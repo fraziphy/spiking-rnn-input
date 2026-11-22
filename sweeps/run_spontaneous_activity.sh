@@ -28,7 +28,7 @@ sweep_spontaneous --pr_windows 10000
 
 
 echo "#########################################################################################"
-echo "# PHASE 2 - SUPPLEMENTARY FIGURE 3"
+echo "# PHASE 2 - SUPPLEMENTARY FIGURE 1"
 echo "#======================================================================================="
 
 # --- Denser unstructured connectivity
@@ -40,7 +40,7 @@ sweep_spontaneous --pr_windows 10000
 # --- Time-resolved dimensionality: window lengths and spike-count bins
 CONNS=(p0.1)
 GS=("${G18[@]}")
-I0S=(1.6 1.7 1.8 1.9 2)
+I0S=(1.8)
 sweep_spontaneous --pr_windows 500 1000 2000 3000 5000 7000 10000 --pr_bins 2 10 20 50
 
 # --- Rank 1 for the other constant currents

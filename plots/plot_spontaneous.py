@@ -24,7 +24,6 @@ import argparse
 
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.colors import BoundaryNorm, ListedColormap
 
 from common import (G_LISTS, FONT, FONT_SMALL, FONT_TINY, figure, axes_mm, label_mm, text_mm,
                     load, network, band, save, report_missing)
@@ -109,14 +108,14 @@ fig = figure("double", 120, layout="none")
 # PANEL a(i): text of the network schematic (the drawing is added by hand)
 # =============================================================================
 label_mm(fig, 4, 2, r"$\mathbf{a}$(i)", fontweight="normal")
-text_mm(fig, 5, 21, "Background\n     input", fontsize=FONT)
-text_mm(fig, 8, 29, "$I_0$", fontsize=FONT_SMALL)
+text_mm(fig, 5, 21, "Background\ninput", fontsize=FONT, multialignment="center")
+text_mm(fig, 10, 29, "$I_0$", fontsize=FONT_SMALL)
 text_mm(fig, 42, 8, r"$J_{ij} = g\,M_{ij}$", fontsize=FONT_SMALL)
-text_mm(fig, 10, 47.0, "LIF neuron", fontsize=FONT_TINY)
-text_mm(fig, 10, 50.2, "synaptic connection", fontsize=FONT_TINY)
-text_mm(fig, 7, 53.4, "$J$:   connectivity matrix", fontsize=FONT_TINY)
-text_mm(fig, 7, 56.6, "$g$:   coupling strength", fontsize=FONT_TINY)
-text_mm(fig, 7, 59.8, "$I_0$:   constant input current", fontsize=FONT_TINY)
+text_mm(fig, 18, 47.0, "LIF neuron", fontsize=FONT_TINY)
+text_mm(fig, 18, 50.2, "synaptic connection", fontsize=FONT_TINY)
+text_mm(fig, 15, 53.4, "$J$:   connectivity matrix", fontsize=FONT_TINY)
+text_mm(fig, 15, 56.6, "$g$:   coupling strength", fontsize=FONT_TINY)
+text_mm(fig, 15, 59.8, "$I_0$:   constant input current", fontsize=FONT_TINY)
 
 # =============================================================================
 # PANEL a(ii): example connectivity matrices
@@ -250,37 +249,31 @@ ax_c.text(0.98, 0.06, UNSTRUCTURED, transform=ax_c.transAxes, ha="right", fontsi
 
 ax_d.set_xlabel("Coupling strength $g$ (nA)")
 ax_d.set_ylabel("Dimensionality of activity")
-ax_d.legend(title="Background input", title_fontsize=FONT_TINY, loc="lower center", fontsize=FONT_TINY, bbox_to_anchor=(0.5, 0.3))
+ax_d.legend(title="Background input", title_fontsize=FONT_TINY, loc="lower center", fontsize=FONT_TINY, bbox_to_anchor=(0.5, 0.2))
 ax_d.text(0.98, 0.06, UNSTRUCTURED, transform=ax_d.transAxes, ha="right", fontsize=FONT_TINY)
 
 # =============================================================================
 # PANEL e: dimensionality versus coupling, one line per connectivity rank
 # =============================================================================
 label_mm(fig, 122, 67, "e")
-ax_e = axes_mm(fig, 133, 73, 35, 37)
-ax_e_bar = axes_mm(fig, 169.5, 73, 2.5, 37)     # colorbar of the ranks
+ax_e = axes_mm(fig, 133, 73, 43, 37)
+
 
 greys = plt.cm.Greys(np.linspace(0.3, 1.0, len(RANKS)))
 gs_ranks = GS
 for rank, color in zip(RANKS, greys):
     _, pr = measures(NETS, f"rank{rank}", gs_ranks, I0_RANKS)
-    band(ax_e, gs_ranks, pr, color)
+    band(ax_e, gs_ranks, pr, color, label=f"$R$ = {rank}")
 _, pr = measures(NETS, CONN, GS, I0_RANKS)
-band(ax_e, GS, pr, blues[-1], ls="--", label="unstructured network ($p$=0.1)")
+band(ax_e, GS, pr, blues[-1], ls="--", label=f"unstr.\n($p$ = {CONN[1:]})")
 
 ax_e.set_xlabel("Coupling strength $g$ (nA)")
 ax_e.set_ylabel("Dimensionality of activity")
-ax_e.legend(loc="lower right", bbox_to_anchor=(.850, 0.97), fontsize=FONT_TINY, borderaxespad=0, handlelength=2.)
-ax_e.text(0.75, 0.885, f"$I_0$ = {I0_RANKS:g} nA", transform=ax_e.transAxes, va="bottom",
+ax_e.legend(title="Connectivity rank", loc="upper right", bbox_to_anchor=(1, 1.17),
+            title_fontsize=FONT_TINY, fontsize=FONT_TINY, ncol=4, borderaxespad=0.2, handlelength=1.50,
+            columnspacing=0.8)
+ax_e.text(0.85, 0.81, f"$I_0$ = {I0_RANKS:g} nA", transform=ax_e.transAxes, va="bottom",
           fontsize=FONT_TINY)
-
-norm = BoundaryNorm(np.arange(len(RANKS) + 1), len(RANKS))
-bar_rank = fig.colorbar(plt.cm.ScalarMappable(norm, ListedColormap(greys)), cax=ax_e_bar,
-                        ticks=np.arange(len(RANKS)) + 0.5)
-bar_rank.set_ticklabels([str(r) for r in RANKS], fontsize=FONT_TINY)
-bar_rank.ax.tick_params(length=0)
-bar_rank.set_label("Connectivity rank $R$", fontsize=FONT_SMALL)
-bar_rank.outline.set_linewidth(0.5)
 
 # --- d and e share the dimensionality axis
 top_pr = max(ax_d.get_ylim()[1], ax_e.get_ylim()[1])

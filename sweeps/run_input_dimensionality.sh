@@ -40,7 +40,7 @@ NETS=(0)
 CONNS=(p0.1)
 GS=(1)
 I0S=(1.8)
-multifeature_inputs 4:4:52 5 "1 2 3 4 5" 100
+multifeature_inputs 4:4:52 5 "1 2 3 4 5" 200
 run_dimensionality 4:4:52
 
 
@@ -55,7 +55,7 @@ CONNS=(p0.1)
 GS=(1)
 I0S=(1.8)
 for k in 3 7; do
-    multifeature_inputs 4:4:52 $k "1 2 $k" 30
+    multifeature_inputs 4:4:52 $k "1 2 $k" 50
     run_dimensionality 4:4:52
 done
 
@@ -65,7 +65,7 @@ NETS=(0)
 CONNS=(p0.1)
 GS=(0 0.1 5)
 I0S=(1.8)
-multifeature_inputs 4:4:52 5 "1 2 3 4 5" 30
+multifeature_inputs 4:4:52 5 "1 2 3 4 5" 50
 run_dimensionality 4:4:52
 
 # --- Different frequency content: broadband sets 2-4, slow input 10, fast input 50
@@ -75,7 +75,7 @@ CONNS=(p0.1)
 GS=(1)
 I0S=(1.8)
 for number in 2 3 4 10 50; do
-    multifeature_inputs "${SET_F[$number]}" 5 "1 2 3 4 5" 30
+    multifeature_inputs "${SET_F[$number]}" 5 "1 2 3 4 5" 50
     run_dimensionality "${SET_F[$number]}"
 done
 
@@ -85,7 +85,7 @@ NETS=(0)
 CONNS=(p0.4 p1.0 rank1 rank2 rank10)
 GS=(1)
 I0S=(1.8)
-multifeature_inputs 4:4:52 5 "1 2 3 4 5" 30
+multifeature_inputs 4:4:52 5 "1 2 3 4 5" 50
 run_dimensionality 4:4:52
 
 # --- Different constant currents
@@ -94,7 +94,7 @@ NETS=(0)
 CONNS=(p0.1)
 GS=(1)
 I0S=(1.6 2)
-multifeature_inputs 4:4:52 5 "1 2 3 4 5" 30
+multifeature_inputs 4:4:52 5 "1 2 3 4 5" 50
 run_dimensionality 4:4:52
 
 

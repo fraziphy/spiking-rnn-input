@@ -67,7 +67,7 @@ GS_STACKED = [0, 0.1, 0.15, 0.2, 0.6, 1.2, 2.4, 3.4, 7, 10]
 
 # --- panel c: input amplitudes at one coupling (nA: networks of the sweep)
 G_AMPLITUDES = 0.1                              # nA
-AMPLITUDES = {0.05: [0], 0.1: [0], 0.3: [0], 1: [0]}
+AMPLITUDES = {0.05: NETS, 0.1: NETS, 0.3: NETS, 1: NETS}
 
 # --- panel d: connectivity ranks at one coupling
 G_RANKS = 1.2                                   # nA
@@ -290,16 +290,15 @@ for k, g in enumerate(GS_STACKED):
     base = k * step
     ax_b.fill_between(FREQS, base, base + mean, color=color, lw=0)
     ax_b.plot(FREQS, base + mean, color="k", lw=0.5)
-    if np.isfinite(mean).sum() >= 10:           # dashed: the fit of the mean profile
-        ax_b.plot(FREQS, base + fit_baseline(FREQS, mean), color="k", lw=0.5, ls=(0, (3, 2)))
+    # if np.isfinite(mean).sum() >= 10:           # dashed: the fit of the mean profile
+    #     ax_b.plot(FREQS, base + fit_baseline(FREQS, mean), color="k", lw=0.5, ls=(0, (3, 2)))
     ax_b.annotate(f"$g$ = {g:g} nA", xy=(FREQS[-1], base + 0.6), xytext=(-33, 0),
                   textcoords="offset points", ha="left", va="baseline", fontsize=FONT_SMALL)
 
 # --- scale bars of R^2 (0 to 1, with caps) on the lowest, a middle and the highest profile
 for k in (0, len(GS_STACKED) // 2, len(GS_STACKED) - 1):
     base = k * step
-    ax_b.plot([-3, -3], [base, base + 1], color="k", lw=0.8, marker="_", ms=4, mew=0.8,
-              clip_on=False)
+    ax_b.plot([-3, -3], [base, base + 1], color="k", lw=0.8, marker="_", ms=4, mew=0.8, clip_on=False)
     ax_b.text(-7, base, "0", ha="right", va="center", fontsize=FONT_SMALL)
     ax_b.text(-7, base + 1, "1", ha="right", va="center", fontsize=FONT_SMALL)
 
@@ -334,10 +333,13 @@ ax_c = axes_mm(fig, 13, 43, 33, 23)
 # one line per input amplitude (mean over the networks of that amplitude); dashed: the main sweep
 colors_A = plt.cm.Greens(np.linspace(0.4, 0.95, len(AMPLITUDES)))
 for (amplitude, nets), color in zip(AMPLITUDES.items(), colors_A):
-    mean = np.nanmean(profiles(UNSTRUCTURED, G_AMPLITUDES, amplitude, nets), axis=0)
-    if amplitude == A:                          # the profile of panel b: its colour there
-        color = CMAP_P(norm_P(P_mean[GS.index(G_AMPLITUDES), conns.index(UNSTRUCTURED)]))
-    ax_c.plot(FREQS, mean, color=color, lw=0.8, ls="--" if amplitude == A else "-",
+    per_net = profiles(UNSTRUCTURED, G_AMPLITUDES, amplitude, nets)
+    mean = np.nanmean(per_net, axis=0)
+    sem = np.nanstd(per_net, axis=0, ddof=1) / np.sqrt(np.isfinite(per_net).sum(axis=0))
+    ax_c.fill_between(FREQS, mean - sem, mean + sem, color=color, alpha=0.2, lw=0)
+    # if amplitude == A:                          # the profile of panel b: its colour there
+    #     color = CMAP_P(norm_P(P_mean[GS.index(G_AMPLITUDES), conns.index(UNSTRUCTURED)]))
+    ax_c.plot(FREQS, mean, color=color, lw=0.8, ls="-",
               label=f"{amplitude:g} nA")
 
 ax_c.set_xlim(0, FREQS[-1])
@@ -359,11 +361,17 @@ ax_d = axes_mm(fig, 61, 43, 33, 23)
 # one line per rank; dashed: the unstructured network
 greys = plt.cm.Greys(np.linspace(0.35, 1.0, len(RANKS_SHOWN)))
 for rank, color in zip(RANKS_SHOWN, greys):
-    mean = np.nanmean(profiles(f"rank{rank}", G_RANKS, A, [0]), axis=0)
+    per_net = profiles(f"rank{rank}", G_RANKS)
+    mean = np.nanmean(per_net, axis=0)
+    sem = np.nanstd(per_net, axis=0, ddof=1) / np.sqrt(np.isfinite(per_net).sum(axis=0))
+    ax_d.fill_between(FREQS, mean - sem, mean + sem, color=color, alpha=0.2, lw=0)
     ax_d.plot(FREQS, mean, color=color, lw=0.8, label=f"$R$ = {rank}")
-mean = np.nanmean(profiles(UNSTRUCTURED, G_RANKS, A, [0]), axis=0)
 color_unstr = CMAP_P(norm_P(P_mean[GS.index(G_RANKS), conns.index(UNSTRUCTURED)]))
-ax_d.plot(FREQS, mean, color=color_unstr, lw=0.8, ls="--", label=f"unstr.\n($p$ = {UNSTRUCTURED[1:]})")
+per_net = profiles(UNSTRUCTURED, G_RANKS)
+mean = np.nanmean(per_net, axis=0)
+sem = np.nanstd(per_net, axis=0, ddof=1) / np.sqrt(np.isfinite(per_net).sum(axis=0))
+ax_d.fill_between(FREQS, mean - sem, mean + sem, color=color_unstr, alpha=0.2, lw=0)
+ax_d.plot(FREQS, mean, color=color_unstr, lw=0.8, ls="-", label=f"unstr.\n($p$ = {UNSTRUCTURED[1:]})")
 
 ax_d.set_xlim(0, FREQS[-1])
 ax_d.set_xlabel("Input frequency $f$ (Hz)")

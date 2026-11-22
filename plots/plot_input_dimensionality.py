@@ -1,65 +1,323 @@
-"""Input dimensionality (run_input_dimensionality.sh): encoding and
-transformation accuracy versus the measured dimensionality of the input, and
-against each other. One point per input; lines are linear fits."""
+# %% SETTINGS
+"""Main Figure 4: input dimensionality (run_input_dimensionality.sh, phase 1).
+
+a(i), (ii)  two example inputs, of high and of low dimensionality: the five features
+b(i)    space left empty for the schematic of the input features entering the
+        network; printed are its text and the axis of the input features
+b(ii)   space left empty for the schematic of the two readouts; printed are its
+        text and one example: the features of an input with their
+        reconstruction (encoding), and the target with the readout output
+        (transformation), on one held-out trial. The example is the input of
+        a(i), drawn at the same size
+c(i), (ii)  encoding and transformation accuracy against the measured
+        dimensionality of the input, one dot per input, coloured by that
+        dimensionality (the colour scale of d)
+d       transformation against encoding accuracy, one dot per input, coloured by
+        its dimensionality; the coloured line joins the two regression lines of
+        c: the point (encoding, transformation) they predict for each
+        dimensionality
+
+Input dimensionality: the participation ratio of the five features of the
+input signal, computed by the function the simulation uses.
+
+The example of panel b(ii) is not simulated: the sweep kept the spikes
+(data/evoked/). The readouts are trained as decode.py does (same rates, same
+folds, lambda by the same inner cross-validation) on all outer folds but the
+first and applied to the first. Nothing is saved in data/.
+
+The file has three blocks, separated by "# %%" lines (cells in Jupyter):
+    SETTINGS  the values of the sweep, what each panel shows, colors
+    DATA      reads data/ once into the dictionary D and prints every file
+              that was not found; nothing is drawn
+    PLOT      draws the figure from D only; no file is read
+"""
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
 from matplotlib.colors import Normalize
+from scipy.stats import linregress
 
-from common import load, network, decoded, save, report_missing
-from snn.inputs import parse_spec
+from common import (MISSING, FONT, FONT_SMALL, FONT_TINY, figure, axes_mm, label_mm, text_mm,
+                    network, decoded, save, report_missing)
+from snn import store
+from snn.inputs import parse_spec, make_signal, participation_ratio
+from snn.model import make_rng
+from snn.params import dt, t_stim, n_inner, n_outer
+from snn.readout import trial_rates, split_fold, choose_lambda
 
 # --- values of the sweep (keep in step with run_input_dimensionality.sh)
-NET, CONN, G, I0 = 0, "p0.1", 1.0, 1.8
-K, DS, IDS = 5, range(1, 6), range(30)
-INPUT = "multifeature:F=4:4:52,A=0.1,k=5,d={d},id={id}"
-TARGET = "multifeature:F=4:4:52,A=0.1,k=1,d=1,id=0"
-CMAP = plt.cm.plasma
+NET, CONN, G, I0 = 0, "p0.1", 1.0, 1.8          # network id, connectivity, g (nA), I0 (nA)
+F = "4:4:52"                                    # Hz, frequencies of every feature
+A = 0.1                                         # nA, amplitude of every sinusoid
+K = 5                                           # features
+DS = [1, 2, 3, 4, 5]                            # nominal dimensionalities
+N_IDS = 200                                     # inputs per nominal dimensionality
+TARGET = f"multifeature:F={F},A={A:g},k=1,d=1,id=0"         # target of the transformation
 
-# --- data
-rows = []
+
+def input_spec(d, seed):
+    return f"multifeature:F={F},A={A:g},k={K},d={d},id={seed}"
+
+
+# --- panel a: the two example inputs (nominal dimensionality, id)
+EXAMPLE_HIGH = (5, 90)
+EXAMPLE_LOW = (1, 90)
+# --- panel b(ii): the example of the two readouts, the input of a(i)
+READ_EXAMPLE = True                             # False: skip it (the panel then stays empty)
+EXAMPLE = EXAMPLE_HIGH                          # nominal dimensionality, id
+
+SCALE_BAR = 100.0                               # ms
+COLORS_FEATURE = ["#999999", "#7f1010", "#984ea3", "#a65628", "#e78ac3"]    # features 1 to 5
+COLOR_TRANSFORMATION = "#4daf4a"                # output of the transformation readout
+CMAP_DIM = plt.cm.plasma                        # colours of the input dimensionality
+NORM_DIM = Normalize(1, K)
+
+
+def example_readouts():
+    """The two readouts of the example input, from the saved spikes. Returns None
+    if the evoked file is missing, else a dict with the features (T, K), their
+    reconstruction on one held-out trial (T, K), the target (T,), the readout
+    output on that trial (T,), and the R^2 of the held-out fold for both."""
+    params = {**network(NET, CONN, G, I0), "input": parse_spec(input_spec(*EXAMPLE))}
+    if not store.path("evoked", params).exists():
+        MISSING.append(store.path("evoked", params).name)
+        return None
+    print("panel b(ii): reading the spikes of the example and training the readouts", flush=True)
+    evoked = store.load("evoked", params)
+    signal = evoked["signal"]                                           # (T, K)
+    target = make_signal(parse_spec(TARGET), "target", float(evoked["duration"]))      # (T, 1)
+    Y = np.hstack([signal, target])
+    columns = {"encoding": np.arange(K), "transformation": np.array([K])}
+    n_trials = int(evoked["n_trials"])
+
+    rng = make_rng("cv", NET)                                           # the folds of fit_readout_cv
+    inner, outer = (np.array_split(rng.permutation(n_trials), k) for k in (n_inner, n_outer))
+    test = outer[0]
+
+    gram, moment, X_test = [], [], {}                                   # X'X and X'Y of each trial
+    for trial, rates in enumerate(trial_rates(evoked)):
+        X = np.column_stack([rates, np.ones(len(rates))])
+        gram.append(X.T @ X)
+        moment.append(X.T @ Y)
+        if trial in test:
+            X_test[trial] = X
+    gram_all, moment_all = sum(gram), sum(moment)
+    folds = [split_fold(gram, moment, gram_all, moment_all, fold, Y) for fold in inner]
+    gram_train = gram_all - sum(gram[i] for i in test)
+    moment_train = moment_all - sum(moment[i] for i in test)
+
+    result = {"features": signal, "target": target[:, 0], "trial": test[0]}
+    for name, cols in columns.items():
+        lam = choose_lambda(folds, cols)
+        W = np.linalg.solve(gram_train + lam * np.eye(len(gram_train)), moment_train[:, cols])
+        outputs = np.array([X_test[trial] @ W for trial in test])       # (held-out trials, T, q)
+        ss_res = ((outputs - Y[:, cols]) ** 2).sum(axis=(0, 1))
+        ss_tot = len(test) * ((Y[:, cols] - Y[:, cols].mean(axis=0)) ** 2).sum(axis=0)
+        result[name] = outputs[0]                                       # the first held-out trial
+        result[f"r2_{name}"] = np.mean(1 - ss_res / ss_tot)             # as decode.py: mean over outputs
+    return result
+
+
+def stacked(ax, signals, colors, step, **kwargs):
+    """The columns of signals (T, n) as traces one above the other, `step` apart."""
+    t = np.arange(len(signals)) * dt
+    for k in range(signals.shape[1]):
+        ax.plot(t, signals[:, k] + k * step, color=colors[k], **kwargs)
+
+
+def scale_bar(ax, y, length=SCALE_BAR):
+    """A horizontal bar with caps of `length` ms under the traces, at height y (data)."""
+    ax.plot([0, length], [y, y], color="k", lw=0.8, marker="|", ms=3, mew=0.8, clip_on=False)
+    ax.annotate(f"{length:g} ms", xy=(length / 2, y), xytext=(0, -3), textcoords="offset points",
+                ha="center", va="top", fontsize=FONT_SMALL, annotation_clip=False)
+
+
+# %% DATA: everything the figure shows is read here, once, into the dictionary D
+# =============================================================================
+# DATA
+# =============================================================================
+D = {}
+
+# --- every input of the sweep: nominal and measured dimensionality, the two accuracies
+nominal, measured, encoding, transformation = [], [], [], []
 for d in DS:
-    for i in IDS:
-        spec = INPUT.format(d=d, id=i)
-        dim = load("evoked", {**network(NET, CONN, G, I0), "input": parse_spec(spec)}, "input_pr")
-        rows.append((float(dim), decoded(NET, CONN, G, I0, spec), decoded(NET, CONN, G, I0, spec, TARGET)))
-dim, enc, trans = np.array(rows).T
-ok = np.isfinite(dim) & np.isfinite(enc) & np.isfinite(trans)
-dim, enc, trans = dim[ok], enc[ok], trans[ok]
+    print(f"reading the inputs of nominal dimensionality {d}", flush=True)
+    for seed in range(N_IDS):
+        spec = input_spec(d, seed)
+        nominal.append(d)
+        measured.append(participation_ratio(make_signal(parse_spec(spec), "input", t_stim)))
+        encoding.append(decoded(NET, CONN, G, I0, spec))
+        transformation.append(decoded(NET, CONN, G, I0, spec, TARGET))
+D["nominal"], D["dimensionality"] = np.array(nominal), np.array(measured)
+D["encoding"], D["transformation"] = np.array(encoding), np.array(transformation)
 
-fit_enc, fit_trans = np.polyfit(dim, enc, 1), np.polyfit(dim, trans, 1)
-norm = Normalize(dim.min(), dim.max())
-d_line = np.linspace(dim.min(), dim.max(), 300)
+# --- the linear regressions of c(i) and c(ii): accuracy against dimensionality
+for name in ("encoding", "transformation"):
+    ok = np.isfinite(D[name])
+    D[f"fit_{name}"] = linregress(D["dimensionality"][ok], D[name][ok]) if ok.sum() > 2 else None
+    if D[f"fit_{name}"] is not None:
+        fit = D[f"fit_{name}"]
+        print(f"{name} accuracy against input dimensionality: slope {fit.slope:.4f} per dimension, "
+              f"Pearson r = {fit.rvalue:.3f}, P = {fit.pvalue:.2g}, n = {ok.sum()} inputs")
+ok = np.isfinite(D["encoding"]) & np.isfinite(D["transformation"])
+if ok.sum() > 2:
+    fit = linregress(D["encoding"][ok], D["transformation"][ok])
+    print(f"transformation against encoding accuracy: Pearson r = {fit.rvalue:.3f}, "
+          f"P = {fit.pvalue:.2g}, n = {ok.sum()} inputs")
 
-# --- figure
-fig = plt.figure(figsize=(10, 3.8))
-grid = fig.add_gridspec(2, 2, width_ratios=[1, 1.3], wspace=0.45, hspace=0.5)
-ax_enc, ax_trans = fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[1, 0])
-ax_both = fig.add_subplot(grid[:, 1])
+# --- panel a: the two example inputs, arrays (T, K), and their dimensionality
+for name, example in (("high", EXAMPLE_HIGH), ("low", EXAMPLE_LOW)):
+    D[f"input_{name}"] = make_signal(parse_spec(input_spec(*example)), "input", t_stim)
+    D[f"dim_{name}"] = participation_ratio(D[f"input_{name}"])
 
-for ax, y, fit, label in ((ax_enc, enc, fit_enc, "Encoding\naccuracy"),
-                          (ax_trans, trans, fit_trans, "Transformation\naccuracy")):
-    ax.scatter(dim, y, c=dim, cmap=CMAP, norm=norm, s=14, alpha=0.4, lw=0)
-    ax.plot(d_line, np.polyval(fit, d_line), color="k", lw=1.5)
-    ax.set_ylabel(label)
-ax_trans.set_xlabel("Input dimensionality")
-ax_enc.tick_params(labelbottom=False)
+# --- panel b(ii): the example of the two readouts
+D["example"] = example_readouts() if READ_EXAMPLE else None
+if D["example"] is not None:
+    print(f"panel b(ii): input d = {EXAMPLE[0]}, id = {EXAMPLE[1]}, held-out trial {D['example']['trial']}: "
+          f"R2 of the fold, encoding {D['example']['r2_encoding']:.3f}, "
+          f"transformation {D['example']['r2_transformation']:.3f}")
 
-ax_both.scatter(enc, trans, c=dim, cmap=CMAP, norm=norm, s=14, alpha=0.4, lw=0)
-# the two fits traced together as the dimensionality runs from its minimum to its maximum
-points = np.column_stack([np.polyval(fit_enc, d_line), np.polyval(fit_trans, d_line)])
-ax_both.plot(points[:, 0], points[:, 1], color="k", lw=7, solid_capstyle="round")
-segments = np.stack([points[:-1], points[1:]], axis=1)
-ax_both.add_collection(LineCollection(segments, colors=CMAP(norm(d_line[:-1])), lw=5))
-ax_both.set_xlabel("Encoding accuracy")
-ax_both.set_ylabel("Transformation accuracy")
-bar = fig.colorbar(plt.cm.ScalarMappable(norm, CMAP), ax=ax_both)
-bar.set_label("Input dimensionality")
-
-print(f"encoding = {fit_enc[1]:.3f} + {fit_enc[0]:+.3f} D;  "
-      f"transformation = {fit_trans[1]:.3f} + {fit_trans[0]:+.3f} D;  n = {dim.size}")
-save(fig, "input_dimensionality")
 report_missing()
-from common import MISSING
-print("\n".join(MISSING))
-plt.show()
+
+
+# %% PLOT: draws from D only; run this block again after every change of the layout
+# =============================================================================
+# FIGURE: 180 mm wide, 128 mm high; all positions below in mm from the top left
+# =============================================================================
+fig = figure("double", 128, layout="none")
+TRACES_TOP, TRACES_HEIGHT, TRACES_WIDTH = 13.0, 26.0, 26.0     # mm: the stacked features of a and b(ii)
+STEP = 12 * A                                   # nA, vertical distance of the stacked features
+
+# =============================================================================
+# PANEL a: two example inputs, (i) high and (ii) low dimensionality
+# =============================================================================
+label_mm(fig, 3, 2, r"$\mathbf{a}$(i)", fontweight="normal")
+label_mm(fig, 41, 2, "(ii)", fontweight="normal")
+ax_a1 = axes_mm(fig, 12, TRACES_TOP, TRACES_WIDTH, TRACES_HEIGHT)
+ax_a2 = axes_mm(fig, 47, TRACES_TOP, TRACES_WIDTH, TRACES_HEIGHT)
+
+for ax, name in ((ax_a1, "high"),
+                        (ax_a2, "low")):
+    stacked(ax, D[f"input_{name}"], COLORS_FEATURE, STEP, lw=0.8)
+    ax.set_ylim(-0.7 * STEP, (K - 0.3) * STEP)
+    ax.set_yticks(np.arange(K) * STEP, [str(k + 1) for k in range(K)])
+    ax.set_xticks([])
+    ax.spines["bottom"].set_visible(False)
+    scale_bar(ax, -0.85 * STEP)
+# --- headings of the two inputs, at the height of "Input" and "SRNN" in panel b
+text_mm(fig, 25, 5, "High-dimensional input", ha="center", fontsize=FONT)
+text_mm(fig, 25, 8.4, f"dimensionality = {D['dim_high']:.1f}", ha="center", fontsize=FONT_SMALL)
+text_mm(fig, 60, 5, "Low-dimensional input", ha="center", fontsize=FONT)
+text_mm(fig, 60, 8.4, f"dimensionality = {D['dim_low']:.1f}", ha="center", fontsize=FONT_SMALL)
+ax_a1.set_ylabel("Input feature")
+
+# =============================================================================
+# PANEL b(i): text of the schematic of the input and the network (drawn by hand)
+# =============================================================================
+label_mm(fig, 80, 2, r"$\mathbf{b}$(i)", fontweight="normal")
+text_mm(fig, 84, 5, "Input", fontsize=FONT)
+text_mm(fig, 104, 5, "SRNN", fontsize=FONT)
+
+# --- the axis of the input features: a vertical line with one tick per feature, as in panel a
+ax_b1 = axes_mm(fig, 88, TRACES_TOP, 20, TRACES_HEIGHT)
+ax_b1.set_ylim(-0.7 * STEP, (K - 0.3) * STEP)
+ax_b1.set_yticks(np.arange(K) * STEP, [str(k + 1) for k in range(K)])
+ax_b1.set_ylabel("Input feature")
+ax_b1.set_xticks([])
+ax_b1.spines["bottom"].set_visible(False)
+ax_b1.patch.set_alpha(0)                        # transparent, so the drawing can lie over it
+
+# =============================================================================
+# PANEL b(ii): text of the schematic of the readouts (drawn by hand), and one example
+# =============================================================================
+label_mm(fig, 120, 2, "(ii)", fontweight="normal")
+text_mm(fig, 124, 5, "Input\ntransformation", fontsize=FONT, multialignment="center")
+text_mm(fig, 124, 38, "Input encoding", fontsize=FONT)
+
+
+# the encoding box has the place and size of the traces of panel a; the transformation box is
+# 1.5 mm above it
+ax_b2_transformation = axes_mm(fig, 151, TRACES_TOP - 7.5, TRACES_WIDTH, 6)
+ax_b2_encoding = axes_mm(fig, 151, TRACES_TOP, TRACES_WIDTH, TRACES_HEIGHT)
+
+if D["example"] is not None:
+    example = D["example"]
+    t = np.arange(len(example["target"])) * dt
+    ax_b2_transformation.plot(t, example["transformation"][:, 0], color=COLOR_TRANSFORMATION, lw=0.8)
+    ax_b2_transformation.plot(t, example["target"], color="k", lw=0.6)
+    stacked(ax_b2_encoding, example["encoding"], COLORS_FEATURE, STEP, lw=0.8)
+    stacked(ax_b2_encoding, example["features"], ["k"] * K, STEP, lw=0.6)
+    ax_b2_transformation.text(1.0, 1.05, f"$R^2$ = {example['r2_transformation']:.2f}",
+                             transform=ax_b2_transformation.transAxes, ha="right", va="bottom",
+                             fontsize=FONT_TINY)
+    ax_b2_encoding.text(1.0, -0.03, f"$R^2$ = {example['r2_encoding']:.2f}",
+                        transform=ax_b2_encoding.transAxes, ha="right", va="top", fontsize=FONT_TINY)
+ax_b2_encoding.set_ylim(-0.7 * STEP, (K - 0.3) * STEP)
+for ax in (ax_b2_transformation, ax_b2_encoding):         # boxes without ticks, as in the schematic
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_visible(True)
+scale_bar(ax_b2_encoding, -0.95 * STEP)
+
+# =============================================================================
+# PANEL c: (i) encoding and (ii) transformation accuracy against input dimensionality
+# =============================================================================
+label_mm(fig, 3, 50, r"$\mathbf{c}$(i)", fontweight="normal")
+label_mm(fig, 3, 84, "(ii)", fontweight="normal")
+ax_c1 = axes_mm(fig, 16, 54, 54, 30)
+ax_c2 = axes_mm(fig, 16, 88, 54, 30)
+ax_c_bar = axes_mm(fig, 72, 54, 3.5, 64)        # colour bar of c, spanning (i) and (ii)
+
+x_fit = np.array([np.nanmin(D["dimensionality"]), np.nanmax(D["dimensionality"])])
+for ax, name in ((ax_c1, "encoding"), (ax_c2, "transformation")):
+    ax.scatter(D["dimensionality"], D[name], c=D["dimensionality"], cmap=CMAP_DIM, norm=NORM_DIM,
+               s=6, alpha=0.4, lw=0)
+    fit = D[f"fit_{name}"]
+    if fit is not None:
+        ax.plot(x_fit, fit.intercept + fit.slope * x_fit, color="k", lw=1.2)
+        ax.text(0.98, 0.95, f"$r$ = {fit.rvalue:.2f}", transform=ax.transAxes, ha="right", va="top",
+                fontsize=FONT_SMALL)
+ax_c1.set_ylabel("Encoding\naccuracy $R^2$")
+ax_c2.set_ylabel("Transformation\naccuracy $R^2$")
+ax_c2.set_xlabel("Input dimensionality")
+ax_c1.tick_params(axis="x", labelbottom=False)
+fig.align_ylabels([ax_c1, ax_c2])
+bar_c = fig.colorbar(plt.cm.ScalarMappable(NORM_DIM, CMAP_DIM), cax=ax_c_bar, ticks=DS)
+bar_c.set_label("Input dimensionality", fontsize=FONT)
+bar_c.ax.tick_params(labelsize=FONT_SMALL, length=1.5)
+bar_c.outline.set_linewidth(0.5)
+
+# =============================================================================
+# PANEL d: the trade-off, transformation against encoding accuracy
+# =============================================================================
+label_mm(fig, 92, 50, "d")
+ax_d = axes_mm(fig, 102, 54, 62, 64)
+ax_d_bar = axes_mm(fig, 166, 54, 3.5, 64)
+
+dots = ax_d.scatter(D["encoding"], D["transformation"], c=D["dimensionality"], cmap=CMAP_DIM,
+                    norm=NORM_DIM, s=7, alpha=0.4, lw=0)
+
+# --- the coloured line: for each dimensionality, the point predicted by the two regressions of c
+fit_encoding, fit_transformation = D["fit_encoding"], D["fit_transformation"]
+if fit_encoding is not None and fit_transformation is not None:
+    dims = np.linspace(np.nanmin(D["dimensionality"]), np.nanmax(D["dimensionality"]), 100)
+    x_line = fit_encoding.intercept + fit_encoding.slope * dims
+    y_line = fit_transformation.intercept + fit_transformation.slope * dims
+    ax_d.plot(x_line, y_line, color="k", lw=4.6, solid_capstyle="butt", zorder=3)       # black edge
+    points = np.column_stack([x_line, y_line])
+    ax_d.add_collection(LineCollection(np.stack([points[:-1], points[1:]], axis=1), array=dims[:-1],
+                                       cmap=CMAP_DIM, norm=NORM_DIM, lw=3.2, capstyle="butt",
+                                       zorder=4))
+
+ax_d.set_xlabel("Encoding accuracy $R^2$")
+ax_d.set_ylabel("Transformation accuracy $R^2$")
+bar_d = fig.colorbar(plt.cm.ScalarMappable(NORM_DIM, CMAP_DIM), cax=ax_d_bar, ticks=DS)
+bar_d.set_label("Input dimensionality", fontsize=FONT)
+bar_d.ax.tick_params(labelsize=FONT_SMALL, length=1.5)
+bar_d.outline.set_linewidth(0.5)
+
+# =============================================================================
+# SAVE
+# =============================================================================
+save(fig, "main_figure_4")

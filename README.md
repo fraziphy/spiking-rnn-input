@@ -3,8 +3,14 @@
 A network of 1000 leaky integrate-and-fire neurons with current-based
 exponential synapses is driven by time-varying inputs; linear readouts of its
 filtered spike trains reconstruct the input (encoding) or another signal
-(transformation). Requires Python 3 with NumPy, SciPy; bash and GNU xargs for
-the sweeps.
+(transformation). Requires Python 3 with NumPy, SciPy and Matplotlib; bash and
+GNU xargs for the sweeps.
+
+The work has three steps, in this order:
+
+1. design the input and target signals, once (`sweeps/design_signals.py`);
+2. run the sweeps (`sweeps/run_*.sh`);
+3. make the figures (`plots/plot_*.py`).
 
 ## Layout
 
@@ -20,8 +26,58 @@ the sweeps.
 | `simulate_transient.py` | post-transient states of 100 trials |
 | `simulate_evoked.py` | spikes evoked by one input, from those states |
 | `decode.py` | readout of one target from the spikes of one input |
-| `sweeps/sweep_lib.sh` | coupling values, frequency sets, sweep functions |
-| `sweeps/run_*.sh` | the sweeps, one script per figure |
+| `sweeps/design_signals.py` | design of the input and target signals; writes `signals.sh` |
+| `sweeps/signals.sh` | the designed frequency sets and component combinations (generated; do not edit) |
+| `sweeps/sweep_lib.sh` | coupling values, sweep functions; reads `signals.sh` |
+| `sweeps/run_*.sh` | the sweeps, one script per figure and its supplementary figure |
+| `plots/common.py` | figure format, reading `data/`, helpers shared by the plot scripts |
+| `plots/plot_*.py` | the figures, one script per figure |
+
+`data/`, `figures/` and `logs/` are written by the simulations, the plot
+scripts and the sweeps.
+
+## Signals: how `sweeps/signals.sh` is generated
+
+The frequency sets of the multicomponent inputs and targets, and the
+combinations of sinusoids of the component analysis, are not written by hand.
+They are designed by one script and stored in `sweeps/signals.sh`, which the
+sweep scripts (through `sweep_lib.sh`) and the plot scripts both read.
+
+```
+python sweeps/design_signals.py            # design and report, write nothing
+python sweeps/design_signals.py --write    # also write sweeps/signals.sh
+```
+
+- Run it without `--write` first: it prints, for each group of signals, the
+  number of sets and the largest pairwise |correlation| within the group.
+- `--write` replaces `sweeps/signals.sh`. Never edit that file by hand: the
+  next `--write` would overwrite the change, and the file would no longer match
+  the design.
+- The search is seeded (`SEED` in the script), so the same script always
+  writes the same file.
+- Every signal is a sum of sinusoids of 250 ms whose frequencies are distinct
+  multiples of 4 Hz between 4 and 68 Hz: over the 250-ms window such sinusoids
+  are mutually uncorrelated and have zero mean. The phases are not stored; the
+  simulation draws them from the seed id of the set, with separate streams for
+  inputs and targets, so a set is fully described by its frequencies and its
+  id (`SET_F[number]`, `SET_ID[number]`).
+- Within every group the pairwise |correlation| is kept below a threshold that
+  starts at 0.3 and is raised by 0.05 until the group is full; the thresholds
+  reached are printed and written into the header of `signals.sh`. Targets are
+  also kept below 0.3 with both transformation inputs.
+- Regenerating `signals.sh` with other settings changes the frequencies and
+  ids of the sets: every sweep and figure that uses them must then be run
+  again, in a fresh `data/` directory.
+
+| Set numbers | Group |
+|---|---|
+| 1 | broadband, 4-52 Hz, all 13 grid frequencies |
+| 2, 3, 4 | five-component sets: slow (4-20 Hz), middle (20-36 Hz), fast (44-60 Hz) |
+| 10-49 | slow inputs, three components in 4-28 Hz; 10 is the transformation input |
+| 50-89 | fast inputs, three components in 52-68 Hz; 50 is the transformation input |
+| 90-109 | slow targets |
+| 110-129 | fast targets |
+| `COMBO_2`, `COMBO_3`, `COMBO_5` | 50 combinations each of 2, 3 and 5 sinusoids with explicit phases and amplitudes |
 
 ## One call, one file
 
@@ -86,12 +142,17 @@ use a fresh `data/` directory when changing them. The same holds for
 
 ## Sweeps
 
-Each script in `sweeps/` produces the data of one figure. A script sets the
+Each script in `sweeps/` produces the data of one figure and of its
+supplementary figure. A script sets the
 arrays `NETS`, `CONNS`, `GS`, `I0S` (and `INPUTS`, `TARGETS`) and then calls
 functions of `sweeps/sweep_lib.sh`, each of which runs one job per combination,
 `NUM_PARALLEL` at a time. The arrays stay set until they are assigned again, so
 one set of arrays can serve several calls. g = 0 is skipped for structured
 connectivity. In `TARGETS`, `same` stands for the input.
+
+Only what is plotted is simulated: the blocks of the sweep scripts are kept in
+step with the plot scripts, and a simulation that no figure uses is removed
+from the sweeps.
 
 | Function | Runs, for every network | Needs |
 |---|---|---|
@@ -123,9 +184,9 @@ A typical group of calls:
 ```
 NETS=(0 1 2 3 4)
 CONNS=(p0.1)
-GS=("${G17[@]}")
+GS=("${G18[@]}")
 I0S=(1.6)
-mapfile -t INPUTS < <(set_specs 0.3 {10..49})
+mapfile -t INPUTS < <(set_specs 0.5 {10..49})
 TARGETS=(same)
 NUM_PARALLEL=60
 sweep_transients
@@ -137,12 +198,68 @@ sweep_decode
 `NUM_PARALLEL` times the number of threads (`OMP_NUM_THREADS`, 1 in the
 scripts) should not exceed the available cores. If jobs fail, the script goes
 on to the next sweep; running it again redoes only the missing files.
+Everything a sweep prints also goes to `logs/<script name>.log`, where a
+failed job appears as a line starting with `FAILED`.
 
-`sweep_lib.sh` holds the coupling lists `G18`, `G17`, `G14` and the frequency
-sets (`SET_F[number]`, `SET_ID[number]`): broadband 1-4, slow inputs 10-29, fast
-inputs 30-49, slow targets 50-69, fast targets 70-89. `set_specs A number...`
+`sweep_lib.sh` holds the coupling lists `G18` and `G16` and reads the frequency
+sets (`SET_F[number]`, `SET_ID[number]`) and the component combinations from
+`signals.sh` (see "Signals" above). `set_specs A number...`
 prints the multicomponent spec of each set, and `component_specs` the specs of
 a sum of sinusoids and of each of its components.
+
+## Figures
+
+```
+python plots/plot_spontaneous.py
+```
+
+| Script | Figure | Reads the data of |
+|---|---|---|
+| `plot_spontaneous.py` | spontaneous activity, main figure | `run_spontaneous_activity.sh` |
+| `plot_spontaneous_supp.py` | its supplementary figure | `run_spontaneous_activity.sh` |
+| `plot_frequency_response_profile.py` | frequency response, main figure | `run_frequency_response_profile.sh` |
+| `plot_frequency_response_profile_supp.py` | its supplementary figure | `run_frequency_response_profile.sh` |
+| `plot_input_dimensionality.py` | input dimensionality, main figure | `run_input_dimensionality.sh` |
+| `plot_input_dimensionality_supp.py` | its supplementary figure | `run_input_dimensionality.sh` |
+
+Each script can be run from anywhere and saves a PDF and an SVG in `figures/`;
+the file name is the argument of `save(...)` in its last lines.
+
+- Format. The figures follow the Nature Neuroscience artwork guide: 180 mm
+  wide, sans-serif text between 5 and 7 pt kept as editable text, vector
+  output. This is set once in `plots/common.py`. A script prints the size of
+  the saved figure and any text outside 5 to 7 pt. The figures use Arial if it
+  is installed; otherwise `common.py` prints a warning and uses another
+  sans-serif font.
+- Missing data. A plot script does not stop for a missing file: it draws what
+  it has and prints the name of every file it did not find.
+- Values of the sweep. Each script lists near its top the networks, couplings
+  and inputs it reads; they must be kept in step with the sweep script.
+- No coupling. At g = 0 the connectivity plays no role, and g = 0 is simulated
+  only for the unstructured network p = 0.1; the plot scripts use those files
+  as the g = 0 point of every other connectivity.
+- Panels have fixed places. Every axes is created by
+  `axes_mm(fig, left, top, width, height)`, in mm from the top left corner of
+  the figure, so one panel is moved or resized without changing the others.
+- Schematics. Network drawings are added by hand afterwards; the scripts leave
+  their space empty and print only the text.
+- Blocks. The newer scripts are divided by `# %%` lines into SETTINGS, DATA
+  (reads `data/` once into the dictionary `D`) and PLOT (draws from `D` only).
+  As a script they run top to bottom; in Jupyter the DATA cell is run once and
+  the PLOT cell after every change of the layout.
+- Plot scripts do not write into `data/`. Some compute something on every run
+  instead:
+  - `plot_spontaneous.py` and `plot_spontaneous_supp.py` simulate the short
+    spike trains of their example panels, because the spontaneous sweep does
+    not keep spikes;
+  - `plot_frequency_response_profile.py` simulates the trials of its example
+    reconstruction from the saved transient states, because that sweep deletes
+    its spikes (`SIMULATE_EXAMPLE = False` skips it);
+  - `plot_input_dimensionality.py` trains the readouts of its example from the
+    kept spikes of one input (`READ_EXAMPLE = False` skips it);
+  - `plot_input_dimensionality_supp.py` reads the kept spikes of every input
+    of the main sweep and computes the neuron measures from them, in
+    `N_WORKERS` processes.
 
 ## Method notes
 
