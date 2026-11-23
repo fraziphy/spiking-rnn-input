@@ -287,3 +287,143 @@ def strip(ax, groups, error=None, orientation="horizontal", headroom=0.0):
     else:
         ax.set_xticks(range(len(groups)), labels)
         ax.set_xlim(-0.6, len(groups) - 0.4 + headroom)
+
+
+
+# =============================================================================
+# SCHEMATICS: the network, the evoked spikes across trials, neurons and arrows, drawn in code.
+# Paste this block at the end of plots/common.py.
+# All positions in mm from the top left corner of the figure, on the layer made by drawing_mm.
+# =============================================================================
+from matplotlib.patches import Circle, FancyArrowPatch, Polygon, Rectangle    # noqa: E402
+from matplotlib.path import Path as CurvePath                                   # noqa: E402
+
+NEURON_COLOR = "#ffff4d"
+# the network of the schematic, in the pixel coordinates of the original drawing (y downwards)
+_PX_CENTRE, _PX_RADIUS, _PX_NEURON = (238, 240), 218, 24
+_PX_NEURONS = [(270, 62), (158, 140), (266, 203), (405, 182), (60, 230), (162, 270), (268, 318),
+               (385, 318), (132, 370), (295, 413)]
+_PX_CONNECTIONS = [                                      # each: points the line passes through
+    [(251, 76), (186, 124)],
+    [(242, 197), (200, 188), (160, 196), (150, 220), (153, 246)],
+    [(142, 254), (110, 215), (88, 170), (100, 148), (131, 144)],
+    [(164, 166), (170, 215), (205, 248), (260, 245), (320, 222), (381, 194)],
+    [(384, 160), (330, 140), (255, 127), (221, 142), (216, 190), (231, 250), (253, 293)],
+    [(156, 371), (235, 366), (296, 344), (311, 285), (306, 185), (288, 92)],
+    [(245, 326), (215, 338), (192, 325), (178, 298)],
+    [(84, 238), (108, 245), (118, 280), (126, 344)],
+    [(271, 414), (195, 415), (130, 409), (92, 382), (68, 328), (60, 258)],
+    [(308, 392), (393, 208)],
+    [(425, 197), (445, 225), (445, 260), (408, 296)],
+    [(393, 343), (396, 375), (370, 400), (322, 405)],
+]
+
+
+def drawing_mm(fig):
+    """A transparent layer over the whole figure for drawings: x and y in mm from the top left
+    corner, y downwards, circles stay round. Make it after the axes it should lie over."""
+    w, h = fig.get_size_inches() / MM
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, w)
+    ax.set_ylim(h, 0)
+    ax.axis("off")
+    ax.patch.set_alpha(0)
+    return ax
+
+
+def _smooth_path(points):
+    """A smooth curve through the points (Catmull-Rom spline as cubic Bezier segments)."""
+    p = np.asarray(points, float)
+    if len(p) == 2:
+        return CurvePath(p, [CurvePath.MOVETO, CurvePath.LINETO])
+    extended = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    vertices, codes = [p[0]], [CurvePath.MOVETO]
+    for k in range(1, len(extended) - 2):
+        a, b, c, d = extended[k - 1:k + 3]
+        vertices += [b + (c - a) / 6, c - (d - b) / 6, c]
+        codes += [CurvePath.CURVE4] * 3
+    return CurvePath(vertices, codes)
+
+
+def draw_neuron(ax, xy, radius, lw=0.7, color=NEURON_COLOR):
+    """One neuron: a filled circle, drawn over the arrows."""
+    ax.add_patch(Circle(xy, radius, fc=color, ec="k", lw=lw, zorder=20))
+
+
+def draw_arrow(ax, start, end, color="k", shrink=0.0, lw=0.6, head=5.0):
+    """A straight solid arrow with an open head that stops `shrink` mm before its end point."""
+    start, end = np.asarray(start, float), np.asarray(end, float)
+    direction = (end - start) / np.hypot(*(end - start))
+    ax.add_patch(FancyArrowPatch(start, end - shrink * direction, arrowstyle="->", mutation_scale=head,
+                                 lw=lw, color=color, shrinkA=0, shrinkB=0))
+
+
+def draw_network(ax, centre, diameter, lw=None):
+    """The recurrent network: a large circle of `diameter` mm around `centre`, ten neurons and
+    their connections. Line widths and arrow heads follow the diameter (lw=None), so the same
+    drawing can be made at any size. Returns the centres of the neurons (10, 2) and their radius,
+    both in mm, for arrows that end on them."""
+    scale = diameter / (2 * _PX_RADIUS)                 # mm per pixel of the original drawing
+    lw = 0.6 * diameter / 30 if lw is None else lw
+
+    def to_mm(points):
+        return np.asarray(centre) + (np.asarray(points, float) - _PX_CENTRE) * scale
+
+    ax.add_patch(Circle(centre, diameter / 2, fc="w", ec="k", lw=1.2 * lw, zorder=1))
+    for points in _PX_CONNECTIONS:
+        ax.add_patch(FancyArrowPatch(path=_smooth_path(to_mm(points)), arrowstyle="-|>",
+                                     mutation_scale=5 * diameter / 30, lw=lw, color="k",
+                                     joinstyle="miter", capstyle="butt", zorder=2))
+    neurons, radius = to_mm(_PX_NEURONS), _PX_NEURON * scale
+    for xy in neurons:
+        draw_neuron(ax, xy, radius, lw=1.2 * lw)
+    return neurons, radius
+
+
+def draw_spikes(ax, right, middle, width=11.0, height=16.0, sheets=3, rows=7, shift=0.7, seed=3):
+    """The evoked spikes across trials: a stack of `sheets` sheets, the front one with `rows`
+    spike trains. `right` is the right edge of the whole stack and `middle` its vertical centre
+    (mm), so arrows can start at x = right. The spikes are arbitrary; `seed` fixes them. Returns the
+    left and top edges of the front sheet, for labels around it."""
+    stack = shift * (sheets - 1)
+    left, top = right - stack - width, middle - height / 2 + stack / 2
+    for k in range(sheets - 1, -1, -1):
+        ax.add_patch(Rectangle((left + k * shift, top - k * shift), width, height, fc="0.92", ec="0.5",
+                               lw=0.5))
+    rng = np.random.default_rng(seed)
+    row_height, margin = height / (rows + 0.6), 0.07 * width
+    for row in range(rows):
+        y = top + (row + 0.8) * row_height
+        for x in rng.uniform(left + margin, left + width - margin, rng.integers(3, 9)):
+            ax.plot([x, x], [y - 0.32 * row_height, y + 0.32 * row_height], color="k", lw=0.6,
+                    solid_capstyle="butt")
+    return left, top                            # top left corner of the front sheet
+
+
+def draw_projections(ax, arrows, lw=0.75, dashes=(2.2, 1.6), head=1.5, gap=1.6):
+    """Dashed arrows with open triangular heads. `arrows` is a list of (start, tip, color), mm.
+    Where two arrows cross, the one later in the list runs through unbroken and the earlier one
+    is interrupted for `gap` mm, like a bridge; arrows that share their start are not counted as
+    crossing. `head` is the length of the heads in mm; dashes=(1, 0) gives solid lines."""
+    arrows = [(np.asarray(a, float), np.asarray(b, float), color) for a, b, color in arrows]
+
+    def crossing(a0, a1, b0, b1):
+        da, db = a1 - a0, b1 - b0
+        det = da[0] * db[1] - da[1] * db[0]
+        if abs(det) < 1e-9:
+            return None
+        u = ((b0[0] - a0[0]) * db[1] - (b0[1] - a0[1]) * db[0]) / det
+        v = ((b0[0] - a0[0]) * da[1] - (b0[1] - a0[1]) * da[0]) / det
+        return a0 + u * da if 0 < u < 1 and 0 < v < 1 else None
+
+    for k, (start, tip, color) in enumerate(arrows):
+        direction = (tip - start) / np.hypot(*(tip - start))
+        normal, base, z = np.array([-direction[1], direction[0]]), tip - head * direction, 4 + 0.3 * k
+        for start_under, tip_under, _ in arrows[:k]:
+            point = None if np.allclose(start, start_under) else crossing(start, tip, start_under, tip_under)
+            if point is not None:
+                ax.plot(*zip(point - gap / 2 * direction, point + gap / 2 * direction), color="w",
+                        lw=lw + 1.6, solid_capstyle="butt", zorder=z)
+        ax.plot(*zip(start, base), color=color, lw=lw, ls=(0, dashes), zorder=z + 0.1)
+        ax.add_patch(Polygon([tip, base + head / 2 * normal, base - head / 2 * normal], closed=True,
+                             fc="w", ec=color, lw=lw, joinstyle="miter", zorder=z + 0.2))

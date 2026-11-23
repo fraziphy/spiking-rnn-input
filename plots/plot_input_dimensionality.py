@@ -38,6 +38,7 @@ from matplotlib.colors import Normalize
 from scipy.stats import linregress
 
 from common import (MISSING, FONT, FONT_SMALL, FONT_TINY, figure, axes_mm, label_mm, text_mm,
+                    drawing_mm, draw_network, draw_spikes, draw_projections, draw_arrow, draw_neuron,
                     network, decoded, save, report_missing)
 from snn import store
 from snn.inputs import parse_spec, make_signal, participation_ratio
@@ -212,34 +213,30 @@ text_mm(fig, 60, 8.4, f"dimensionality = {D['dim_low']:.1f}", ha="center", fonts
 ax_a1.set_ylabel("Input feature")
 
 # =============================================================================
-# PANEL b(i): text of the schematic of the input and the network (drawn by hand)
+# PANEL b: (i) the input features into the network, (ii) the evoked spikes into the decoder,
+# with one example of the two readouts. The schematic is drawn in code (common.py).
 # =============================================================================
-label_mm(fig, 80, 2, r"$\mathbf{b}$(i)", fontweight="normal")
-text_mm(fig, 84, 5, "Input", fontsize=FONT)
-text_mm(fig, 104, 5, "SRNN", fontsize=FONT)
-
-# --- the axis of the input features: a vertical line with one tick per feature, as in panel a
-ax_b1 = axes_mm(fig, 88, TRACES_TOP, 20, TRACES_HEIGHT)
-ax_b1.set_ylim(-0.7 * STEP, (K - 0.3) * STEP)
-ax_b1.set_yticks(np.arange(K) * STEP, [str(k + 1) for k in range(K)])
-ax_b1.set_ylabel("Input feature")
-ax_b1.set_xticks([])
-ax_b1.spines["bottom"].set_visible(False)
-ax_b1.patch.set_alpha(0)                        # transparent, so the drawing can lie over it
-
-# =============================================================================
-# PANEL b(ii): text of the schematic of the readouts (drawn by hand), and one example
-# =============================================================================
+label_mm(fig, 77, 2, r"$\mathbf{b}$(i)", fontweight="normal")
 label_mm(fig, 120, 2, "(ii)", fontweight="normal")
-text_mm(fig, 124, 5, "Input\ntransformation", fontsize=FONT, multialignment="center")
-text_mm(fig, 124, 38, "Input encoding", fontsize=FONT)
 
+# --- places, in mm from the top left corner of the figure
+X_AXIS = 88.0                                   # the vertical line of the input features
+NET_CENTRE, NET_DIAMETER = (107.0, 25.5), 26.0  # the network
+X_SOURCE, Y_SOURCES = 134.5, [19.5, 26.0, 32.5] # right edge of the spikes: the arrows start here
+SHEET_WIDTH, SHEET_HEIGHT = 9.5, 16.0           # the sheets of the evoked spikes
+X_NEURON, R_NEURON = 146.5, 1.4                 # the readout neurons
+BOX_NEURON = (143.7, 5.6)                       # left edge and width of the two neuron boxes
+X_TRACES = 151.0                                # left edge of the two boxes of the traces
+TRANSFORMATION_TOP, TRANSFORMATION_HEIGHT = TRACES_TOP - 5.3, 4.2
+RED, BLUE = "#e8392b", "#1a1aff"                # transformation, encoding
+# which neurons of the network (0 to 9) each feature projects to; the arrows are drawn in this
+# order, a later one passing over an earlier one where they cross
+PROJECTIONS = {5: [1, 2, 7], 4: [0, 4], 3: [1, 6, 8], 2: [4, 5], 1: [8, 9]}
 
-# the encoding box has the place and size of the traces of panel a; the transformation box is
-# 1.5 mm above it
-ax_b2_transformation = axes_mm(fig, 151, TRACES_TOP - 7.5, TRACES_WIDTH, 6)
-ax_b2_encoding = axes_mm(fig, 151, TRACES_TOP, TRACES_WIDTH, TRACES_HEIGHT)
-
+# --- the two boxes of the traces: the encoding box has the place and size of the traces of
+# panel a, the transformation box is above it
+ax_b2_transformation = axes_mm(fig, X_TRACES, TRANSFORMATION_TOP, TRACES_WIDTH, TRANSFORMATION_HEIGHT)
+ax_b2_encoding = axes_mm(fig, X_TRACES, TRACES_TOP, TRACES_WIDTH, TRACES_HEIGHT)
 if D["example"] is not None:
     example = D["example"]
     t = np.arange(len(example["target"])) * dt
@@ -247,18 +244,61 @@ if D["example"] is not None:
     ax_b2_transformation.plot(t, example["target"], color="k", lw=0.6)
     stacked(ax_b2_encoding, example["encoding"], COLORS_FEATURE, STEP, lw=0.8)
     stacked(ax_b2_encoding, example["features"], ["k"] * K, STEP, lw=0.6)
-    ax_b2_transformation.text(1.0, 1.05, f"$R^2$ = {example['r2_transformation']:.2f}",
-                             transform=ax_b2_transformation.transAxes, ha="right", va="bottom",
-                             fontsize=FONT_TINY)
+    ax_b2_transformation.text(1.0, 1.08, f"$R^2$ = {example['r2_transformation']:.2f}",
+                              transform=ax_b2_transformation.transAxes, ha="right", va="bottom",
+                              fontsize=FONT_TINY)
     ax_b2_encoding.text(1.0, -0.03, f"$R^2$ = {example['r2_encoding']:.2f}",
                         transform=ax_b2_encoding.transAxes, ha="right", va="top", fontsize=FONT_TINY)
 ax_b2_encoding.set_ylim(-0.7 * STEP, (K - 0.3) * STEP)
-for ax in (ax_b2_transformation, ax_b2_encoding):         # boxes without ticks, as in the schematic
+for ax in (ax_b2_transformation, ax_b2_encoding):         # boxes without ticks
     ax.set_xticks([])
     ax.set_yticks([])
     for spine in ax.spines.values():
         spine.set_visible(True)
 scale_bar(ax_b2_encoding, -0.95 * STEP)
+
+# --- heights of the features: those of the traces in the encoding box (feature 5 on top); the
+# ticks of the input axis and the readout neurons are at these heights
+Y_FEATURES = [TRACES_TOP + TRACES_HEIGHT * (1 - (k + 0.7) / (K + 0.4)) for k in range(K)]
+Y_TRANSFORMATION = TRANSFORMATION_TOP + TRANSFORMATION_HEIGHT / 2
+
+ax_draw = drawing_mm(fig)                       # the drawing layer, in mm
+
+# --- (i) the axis of the input features, the network, and the projections
+ax_draw.plot([X_AXIS, X_AXIS], [Y_FEATURES[-1] - 4, Y_FEATURES[0] + 4], color="k", lw=0.6)
+for k, y in enumerate(Y_FEATURES):
+    ax_draw.plot([X_AXIS - 0.9, X_AXIS], [y, y], color="k", lw=0.6)
+    ax_draw.text(X_AXIS - 1.6, y, str(k + 1), ha="right", va="center", fontsize=FONT_SMALL)
+ax_draw.text(X_AXIS - 5.2, np.mean(Y_FEATURES), "Input feature", rotation=90, ha="center", va="center",
+             fontsize=FONT)
+neurons, r_neuron = draw_network(ax_draw, NET_CENTRE, NET_DIAMETER)
+arrows = []
+for feature, targets in PROJECTIONS.items():
+    start = np.array([X_AXIS, Y_FEATURES[feature - 1]])
+    for n in targets:
+        direction = (neurons[n] - start) / np.hypot(*(neurons[n] - start))
+        arrows.append((start, neurons[n] - (r_neuron + 0.25) * direction, COLORS_FEATURE[feature - 1]))
+draw_projections(ax_draw, arrows)
+
+# --- (ii) the evoked spikes, the arrows to the readout neurons, and the neuron boxes
+draw_spikes(ax_draw, X_SOURCE, np.mean(Y_SOURCES), SHEET_WIDTH, SHEET_HEIGHT)
+for top, height in ((TRANSFORMATION_TOP, TRANSFORMATION_HEIGHT), (TRACES_TOP, TRACES_HEIGHT)):
+    ax_draw.add_patch(plt.Rectangle((BOX_NEURON[0], top), BOX_NEURON[1], height, fc="none", ec="k", lw=0.6))
+for y_source in Y_SOURCES:                      # every source to every readout neuron
+    for y in Y_FEATURES:
+        draw_arrow(ax_draw, (X_SOURCE, y_source), (X_NEURON, y), BLUE, shrink=R_NEURON, head=4)
+    draw_arrow(ax_draw, (X_SOURCE, y_source), (X_NEURON, Y_TRANSFORMATION), RED, shrink=R_NEURON, head=4)
+for y in [Y_TRANSFORMATION] + Y_FEATURES:
+    draw_neuron(ax_draw, (X_NEURON, y), R_NEURON)
+
+# --- headings, at the height of the headings of panel a
+text_mm(fig, X_AXIS, 5, "Input", ha="center", fontsize=FONT)
+text_mm(fig, NET_CENTRE[0], 5, "SRNN", ha="center", fontsize=FONT)
+text_mm(fig, X_NEURON, 5, "Decoder", ha="center", fontsize=FONT)
+text_mm(fig, 130.5, 8.5, "Input\ntransformation", ha="center", fontsize=FONT, linespacing=1.0)
+draw_arrow(ax_draw, (123, 15.0), (138, 15.0), RED, head=4)
+draw_arrow(ax_draw, (123, 37.5), (138, 37.5), BLUE, head=4)
+text_mm(fig, 130.5, 38.5, "Input encoding", ha="center", fontsize=FONT)
 
 # =============================================================================
 # PANEL c: (i) encoding and (ii) transformation accuracy against input dimensionality

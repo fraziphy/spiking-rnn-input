@@ -41,7 +41,11 @@ from matplotlib.colors import FuncNorm, ListedColormap
 from scipy.optimize import least_squares
 
 from common import (G_LISTS, MISSING, FONT, FONT_SMALL, FONT_TINY, figure, axes_mm, label_mm,
-                    text_mm, network, decoded, save, report_missing)
+                    text_mm, network, decoded, save, report_missing, drawing_mm, draw_network,
+                    draw_spikes, draw_projections, draw_neuron)
+
+from matplotlib.patches import FancyArrowPatch
+
 from snn import store
 from snn.inputs import parse_spec, make_signal
 from snn.model import build_network, simulate, make_rng
@@ -58,7 +62,7 @@ A = 0.3                                         # nA, amplitude of the main swee
 FREQS = np.arange(4, 161, 2)                    # Hz
 
 # --- panel a: the example
-SIMULATE_EXAMPLE = False                         # False: skip the simulation of the example
+SIMULATE_EXAMPLE = True                         # False: skip the simulation of the example
 EXAMPLE = {"net": 0, "conn": UNSTRUCTURED, "g": 1.2, "I0": I0}
 EXAMPLE_INPUT = "sinusoid:f=12,A=0.3"
 
@@ -215,67 +219,106 @@ t = np.arange(round(t_stim / dt)) * dt          # ms
 
 # =============================================================================
 # PANEL a: input -> SRNN -> evoked spikes -> decoder -> reconstruction
-# (the drawings are added by hand; only the two signals and the text are printed)
+# (the two signals are plotted; the network, the spikes and the arrows are drawn by common.py)
 # =============================================================================
 label_mm(fig, 4, 2, "a")
-# A_TOP, A_WIDTH, A_HEIGHT = 14.0, 10.0, 9.0      # mm; the two signal axes have the same size
-# ax_a_input = axes_mm(fig, 6, A_TOP, A_WIDTH, A_HEIGHT)
-# ax_a_output = axes_mm(fig, 80, A_TOP, A_WIDTH, A_HEIGHT)
-#
-# input_signal = make_signal(parse_spec(EXAMPLE_INPUT), "input", t_stim)[:, 0]
-# ax_a_input.plot(t, input_signal, color="k", lw=0.8)
-# # --- the input amplitude A: zero line, and a double arrow from zero to the peak
-# amplitude = np.abs(input_signal).max()
-# # ax_a_input.plot([-18, t_stim], [0, 0], color="0.6", lw=0.4, ls=(0, (2, 2)), clip_on=False, zorder=0)
-# ax_a_input.annotate("", xy=(-20, amplitude), xytext=(-20, 0), annotation_clip=False,
-#                     arrowprops=dict(arrowstyle="<->", color="k", lw=0.4, shrinkA=0, shrinkB=0,
-#                                     mutation_scale=4))
-# ax_a_input.text(-27, amplitude / 2, "$h$", ha="right", va="center", fontsize=FONT_SMALL)
-# # --- the input frequency f: a double arrow over one period, from the first peak to the second
-# period = 1000 / parse_spec(EXAMPLE_INPUT)["f"][0]           # ms
-# ax_a_input.annotate("", xy=(1.25 * period, 1.25 * amplitude), xytext=(0.25 * period, 1.25 * amplitude),
-#                     annotation_clip=False,
-#                     arrowprops=dict(arrowstyle="<->", color="k", lw=0.4, shrinkA=0, shrinkB=0,
-#                                     mutation_scale=4))
-# ax_a_input.text(0.75 * period, 1.35 * amplitude, "$1/f$", ha="center", va="bottom", fontsize=FONT_SMALL)
-# # --- the duration of the stimulus: a double arrow under the whole trace
-# ax_a_input.annotate("", xy=(t_stim, -1.3 * amplitude), xytext=(0, -1.3 * amplitude),
-#                     annotation_clip=False,
-#                     arrowprops=dict(arrowstyle="<->", color="k", lw=0.4, shrinkA=0, shrinkB=0,
-#                                     mutation_scale=4))
-# ax_a_input.text(t_stim / 2, -1.4 * amplitude, f"{t_stim:g} ms", ha="center", va="top", fontsize=FONT_SMALL)
-# ax_a_output.plot(t, input_signal, color="k", lw=0.8, label="input")
-# if example is not None:
-#     shown = 0                                   # which of the held-out trials is drawn
-#     ax_a_output.plot(t, example["reconstructions"][shown], color=RECONSTRUCTION, lw=0.6,
-#                      label="reconstructed input")
-#     ax_a_output.text(0.5, -0.05, f"$R^2$ = {example['r2_trials'][shown]:.2f}",
-#                      transform=ax_a_output.transAxes, ha="center", va="top", fontsize=FONT_TINY)
-#     print(f"panel a: {EXAMPLE_INPUT}, net {EXAMPLE['net']}, {EXAMPLE['conn']}, "
-#           f"g = {EXAMPLE['g']:g} nA, I0 = {EXAMPLE['I0']:g} nA, lambda = {example['lam']:.3g}")
-#     print(f"  trial drawn: {example['trials'][shown]}, R2 = {example['r2_trials'][shown]:.3f}")
-#     print(f"  R2 of each held-out trial: {np.round(example['r2_trials'], 3)}; "
-#           f"of the fold: {example['r2_fold']:.3f}")
-#     print(f"  R2 of the sweep (mean over its {n_outer} folds): "
-#           f"{decoded(EXAMPLE['net'], EXAMPLE['conn'], EXAMPLE['g'], EXAMPLE['I0'], EXAMPLE_INPUT):.3f}")
-#
-# y_limit = 1.6 * np.abs(input_signal).max()      # the same scale in both axes
-# for ax in (ax_a_input, ax_a_output):
-#     ax.set_xlim(0, t_stim)
-#     ax.set_ylim(-y_limit, y_limit)
-#     ax.axis("off")
-# ax_a_output.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=FONT_TINY,
-#                    borderaxespad=0, labelspacing=0.2, handlelength=1.5)
-#
-# # --- headings of the stages (left, top in mm)
-# text_mm(fig, 14, 6, "Input", ha="center", fontsize=FONT)
-# text_mm(fig, 38, 6, "SRNN", ha="center", fontsize=FONT)
-# text_mm(fig, 60, 6, "Evoked spikes", ha="center", fontsize=FONT)
-# text_mm(fig, 80, 6, "Decoder", ha="center", fontsize=FONT)
-# # --- labels of the drawing of the spikes
-# text_mm(fig, 52, 12, "Trials", ha="center", fontsize=FONT_SMALL)
-# text_mm(fig, 60, 34, "Time", ha="center", fontsize=FONT_SMALL)
-# text_mm(fig, 70, 23, "Neuron", ha="center", fontsize=FONT_SMALL)
+A_TOP, A_WIDTH, A_HEIGHT = 16.0, 10.0, 9.0      # mm; the two signal axes have the same size
+ax_a_input = axes_mm(fig, 6, A_TOP, A_WIDTH, A_HEIGHT)
+ax_a_output = axes_mm(fig, 80, A_TOP, A_WIDTH, A_HEIGHT)
+
+input_signal = make_signal(parse_spec(EXAMPLE_INPUT), "input", t_stim)[:, 0]
+ax_a_input.plot(t, input_signal, color="k", lw=0.8)
+# --- the input amplitude A: zero line, and a double arrow from zero to the peak
+amplitude = np.abs(input_signal).max()
+# ax_a_input.plot([-18, t_stim], [0, 0], color="0.6", lw=0.4, ls=(0, (2, 2)), clip_on=False, zorder=0)
+ax_a_input.annotate("", xy=(-20, amplitude), xytext=(-20, 0), annotation_clip=False,
+                    arrowprops=dict(arrowstyle="<->", color="k", lw=0.4, shrinkA=0, shrinkB=0,
+                                    mutation_scale=4))
+ax_a_input.text(-27, amplitude / 2, "$h$", ha="right", va="center", fontsize=FONT_SMALL)
+# --- the input frequency f: a double arrow over one period, from the first peak to the second
+period = 1000 / parse_spec(EXAMPLE_INPUT)["f"][0]           # ms
+ax_a_input.annotate("", xy=(1.25 * period, 1.25 * amplitude), xytext=(0.25 * period, 1.25 * amplitude),
+                    annotation_clip=False,
+                    arrowprops=dict(arrowstyle="<->", color="k", lw=0.4, shrinkA=0, shrinkB=0,
+                                    mutation_scale=4))
+ax_a_input.text(0.75 * period, 1.35 * amplitude, "$1/f$", ha="center", va="bottom", fontsize=FONT_SMALL)
+# --- the duration of the stimulus: a double arrow under the whole trace
+ax_a_input.annotate("", xy=(t_stim, -1.3 * amplitude), xytext=(0, -1.3 * amplitude),
+                    annotation_clip=False,
+                    arrowprops=dict(arrowstyle="<->", color="k", lw=0.4, shrinkA=0, shrinkB=0,
+                                    mutation_scale=4))
+ax_a_input.text(t_stim / 2, -1.4 * amplitude, f"{t_stim:g} ms", ha="center", va="top", fontsize=FONT_SMALL)
+ax_a_output.plot(t, input_signal, color="k", lw=0.8, label="input")
+if example is not None:
+    shown = 0                                   # which of the held-out trials is drawn
+    ax_a_output.plot(t, example["reconstructions"][shown], color=RECONSTRUCTION, lw=0.6,
+                     label="reconstructed input")
+    ax_a_output.text(0.5, -0.05, f"$R^2$ = {example['r2_trials'][shown]:.2f}",
+                     transform=ax_a_output.transAxes, ha="center", va="top", fontsize=FONT_TINY)
+    print(f"panel a: {EXAMPLE_INPUT}, net {EXAMPLE['net']}, {EXAMPLE['conn']}, "
+          f"g = {EXAMPLE['g']:g} nA, I0 = {EXAMPLE['I0']:g} nA, lambda = {example['lam']:.3g}")
+    print(f"  trial drawn: {example['trials'][shown]}, R2 = {example['r2_trials'][shown]:.3f}")
+    print(f"  R2 of each held-out trial: {np.round(example['r2_trials'], 3)}; "
+          f"of the fold: {example['r2_fold']:.3f}")
+    print(f"  R2 of the sweep (mean over its {n_outer} folds): "
+          f"{decoded(EXAMPLE['net'], EXAMPLE['conn'], EXAMPLE['g'], EXAMPLE['I0'], EXAMPLE_INPUT):.3f}")
+
+y_limit = 1.6 * np.abs(input_signal).max()      # the same scale in both axes
+for ax in (ax_a_input, ax_a_output):
+    ax.set_xlim(0, t_stim)
+    ax.set_ylim(-y_limit, y_limit)
+    ax.axis("off")
+ax_a_output.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=FONT_TINY,
+                   borderaxespad=0, labelspacing=0.2, handlelength=1.5)
+
+# --- the drawing: input -> SRNN -> evoked spikes -> decoder (all in mm; drawn by common.py)
+A_MID = A_TOP + A_HEIGHT / 2                    # the height of the row: the middle of the signals
+NET_CENTRE, NET_DIAMETER = (37.0, A_MID), 20.0  # the network
+SHEET_LEFT, SHEET_WIDTH, SHEET_HEIGHT = 53.5, 14.0, 13.0    # front sheet of the evoked spikes
+N_SHEETS, SHEET_SHIFT = 3, 0.9                  # trials drawn, and the shift of each sheet behind
+X_DECODER, R_DECODER = 76.0, 1.6                # the readout neuron
+DOTS = dict(lw=0.5, dashes=(1, 1.6), head=1.2)  # style of the dotted arrows
+LABEL_ARROW = dict(arrowstyle="<|-|>", mutation_scale=5, lw=0.8, color="k", shrinkA=0, shrinkB=0)
+
+ax_draw = drawing_mm(fig)
+draw_network(ax_draw, NET_CENTRE, NET_DIAMETER)
+
+# the input fans out to the network: dotted arrows from one point to the left of the circle
+fan_start, fan_x = (17.5, A_MID), NET_CENTRE[0] - NET_DIAMETER / 2 - 1.0
+draw_projections(ax_draw, [(fan_start, (fan_x, A_MID + dy), "k")
+                           for dy in np.array([-0.36, -0.14, 0.04, 0.2, 0.36]) * NET_DIAMETER], **DOTS)
+
+# the evoked spikes across trials
+sheet_right = SHEET_LEFT + SHEET_WIDTH + SHEET_SHIFT * (N_SHEETS - 1)
+left, top = draw_spikes(ax_draw, sheet_right, A_MID, SHEET_WIDTH, SHEET_HEIGHT, sheets=N_SHEETS,
+                        rows=8, shift=SHEET_SHIFT)
+bottom = top + SHEET_HEIGHT
+# their three axes: neurons (down the sheet), time (along it), trials (into the stack)
+for start, end, word, rotation in (
+        ((left - 2.0, top), (left - 2.0, bottom), "Neuron", 90),
+        ((left, bottom + 2.0), (left + SHEET_WIDTH, bottom + 2.0), "Time", 0)):
+    ax_draw.add_patch(FancyArrowPatch(start, end, **LABEL_ARROW))
+    ax_draw.text(np.mean([start[0], end[0]]), np.mean([start[1], end[1]]), word, rotation=rotation,
+                 ha="center", va="center", fontsize=FONT_SMALL,
+                 bbox=dict(fc="w", ec="none", pad=1.0))            # the word interrupts its arrow
+ax_draw.add_patch(FancyArrowPatch((left - 1.2, top - 0.6), (left + 2.0, top - 3.8), **LABEL_ARROW))
+ax_draw.text(left - 0.6, top - 2.9, "Trials", rotation=45, rotation_mode="anchor", ha="center",
+             va="bottom", fontsize=FONT_SMALL)
+
+# the spikes converge on the readout neuron of the decoder
+arrows = []
+for dy in (-6.0, 0.0, 6.0):
+    start = np.array([sheet_right + 1.0, A_MID + dy])
+    direction = (np.array([X_DECODER, A_MID]) - start) / np.hypot(X_DECODER - start[0], dy)
+    arrows.append((start, np.array([X_DECODER, A_MID]) - (R_DECODER + 0.3) * direction, "k"))
+draw_projections(ax_draw, arrows, **DOTS)
+draw_neuron(ax_draw, (X_DECODER, A_MID), R_DECODER)
+
+# --- headings of the stages (left, top in mm)
+text_mm(fig, 11, 6, "Input", ha="center", fontsize=FONT)
+text_mm(fig, NET_CENTRE[0], 6, "SRNN", ha="center", fontsize=FONT)
+text_mm(fig, SHEET_LEFT + SHEET_WIDTH / 2 + 1, 6, "Evoked spikes", ha="center", fontsize=FONT)
+text_mm(fig, 82, 6, "Decoder", ha="center", fontsize=FONT)
 
 # =============================================================================
 # PANEL b: profiles of the unstructured network stacked by coupling

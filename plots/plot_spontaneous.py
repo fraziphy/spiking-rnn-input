@@ -26,10 +26,12 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from common import (G_LISTS, FONT, FONT_SMALL, FONT_TINY, figure, axes_mm, label_mm, text_mm,
-                    load, network, band, save, report_missing)
+                    load, network, band, save, report_missing, drawing_mm, draw_network, draw_projections, draw_neuron)
 from snn import store
 from snn.model import build_network, initial_state, simulate
 from snn.params import N
+
+from matplotlib.patches import FancyArrowPatch
 
 # --- values of the sweep (keep in step with run_spontaneous_activity.sh)
 NETS = range(5)
@@ -105,17 +107,49 @@ def example_matrix(rng, kind, value, n=N_SHOW):
 fig = figure("double", 120, layout="none")
 
 # =============================================================================
-# PANEL a(i): text of the network schematic (the drawing is added by hand)
+# PANEL a(i): the network with its background input and its legend (drawn by common.py)
 # =============================================================================
 label_mm(fig, 4, 2, r"$\mathbf{a}$(i)", fontweight="normal")
-text_mm(fig, 5, 21, "Background\ninput", fontsize=FONT, multialignment="center")
-text_mm(fig, 10, 29, "$I_0$", fontsize=FONT_SMALL)
-text_mm(fig, 42, 8, r"$J_{ij} = g\,M_{ij}$", fontsize=FONT_SMALL)
-text_mm(fig, 18, 47.0, "LIF neuron", fontsize=FONT_TINY)
-text_mm(fig, 18, 50.2, "synaptic connection", fontsize=FONT_TINY)
-text_mm(fig, 15, 53.4, "$J$:   connectivity matrix", fontsize=FONT_TINY)
-text_mm(fig, 15, 56.6, "$g$:   coupling strength", fontsize=FONT_TINY)
-text_mm(fig, 15, 59.8, "$I_0$:   constant input current", fontsize=FONT_TINY)
+NET_CENTRE, NET_DIAMETER = (36.5, 30.5), 23.5   # mm: the network
+STEP_LEFT, STEP_WIDTH, STEP_HEIGHT = 7.0, 6.5, 4.0          # mm: the step of the background input
+STEP_COLOR = "#1f4e9c"
+DOTS = dict(lw=0.5, dashes=(1, 1.6), head=1.2)  # style of the dotted arrows
+Y_LEGEND = [47.0, 50.2, 53.4, 56.6, 59.8]       # mm: tops of the five lines of the legend
+X_SYMBOL, X_TEXT = 15.0, 18.0                   # mm: centre of the two symbols, left of their text
+
+ax_draw = drawing_mm(fig)
+neurons, r_neuron = draw_network(ax_draw, NET_CENTRE, NET_DIAMETER)
+
+# --- the background input: a step of height I0, fanning out to the network
+y_mid = NET_CENTRE[1]
+low, high = y_mid + STEP_HEIGHT / 2, y_mid - STEP_HEIGHT / 2
+ax_draw.plot([STEP_LEFT, STEP_LEFT + 1.2, STEP_LEFT + 1.2, STEP_LEFT + STEP_WIDTH], [low, low, high, high],
+             color=STEP_COLOR, lw=1.0, solid_joinstyle="miter")
+ax_draw.add_patch(FancyArrowPatch((STEP_LEFT + 2.4, low), (STEP_LEFT + 2.4, high), arrowstyle="<->",
+                                  mutation_scale=4, lw=0.4, color="k", shrinkA=0, shrinkB=0))
+ax_draw.text(STEP_LEFT + 2.9, y_mid, "$I_0$", ha="left", va="center", fontsize=FONT_SMALL)
+ax_draw.text(STEP_LEFT + STEP_WIDTH / 2, high - 1.5, "Background\ninput", ha="center", va="bottom",
+             fontsize=FONT, linespacing=1.0)
+fan_start, fan_x = (STEP_LEFT + STEP_WIDTH + 1.0, y_mid), NET_CENTRE[0] - NET_DIAMETER / 2 - 1.0
+draw_projections(ax_draw, [(fan_start, (fan_x, y_mid + dy), "k")
+                           for dy in np.array([-0.36, -0.14, 0.04, 0.2, 0.36]) * NET_DIAMETER], **DOTS)
+
+# --- the connectivity: a dotted arrow from one connection up to its formula
+draw_projections(ax_draw, [(NET_CENTRE + np.array([0.30, -0.27]) * NET_DIAMETER,
+                            NET_CENTRE + np.array([0.34, -0.72]) * NET_DIAMETER, "k")], **DOTS)
+ax_draw.text(NET_CENTRE[0] + 0.34 * NET_DIAMETER, NET_CENTRE[1] - 0.76 * NET_DIAMETER,
+             r"$J_{ij} = g\,M_{ij}$", ha="center", va="bottom", fontsize=FONT_SMALL)
+
+# --- the legend: two drawn symbols and three variables
+draw_neuron(ax_draw, (X_SYMBOL, Y_LEGEND[0] + 0.9), 1.1)
+ax_draw.add_patch(FancyArrowPatch((X_SYMBOL - 4.5, Y_LEGEND[1] + 0.9), (X_SYMBOL + 1.5, Y_LEGEND[1] + 0.9),
+                                  arrowstyle="-|>", mutation_scale=5, lw=0.6, color="k", shrinkA=0,
+                                  shrinkB=0))
+text_mm(fig, X_TEXT, Y_LEGEND[0], "LIF neuron", fontsize=FONT_TINY)
+text_mm(fig, X_TEXT, Y_LEGEND[1], "synaptic connection", fontsize=FONT_TINY)
+text_mm(fig, X_SYMBOL, Y_LEGEND[2], "$J$:   connectivity matrix", fontsize=FONT_TINY)
+text_mm(fig, X_SYMBOL, Y_LEGEND[3], "$g$:   coupling strength", fontsize=FONT_TINY)
+text_mm(fig, X_SYMBOL, Y_LEGEND[4], "$I_0$:   constant input current", fontsize=FONT_TINY)
 
 # =============================================================================
 # PANEL a(ii): example connectivity matrices
