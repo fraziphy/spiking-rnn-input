@@ -7,9 +7,10 @@ a   input -> SRNN -> evoked spikes -> decoder -> reconstruction. The drawings
 b   frequency-response profiles of the unstructured network stacked by coupling,
     coloured by their resonance index (the colour scale of e); dashed: the
     stretched-exponential fit of the mean profile
-c   profiles at one coupling for different input amplitudes
-d   profiles at one coupling for different connectivity ranks
-e   heatmap of the resonance index over coupling and connectivity rank
+c   profiles for different input amplitudes, (i) at a low and (ii) at a high coupling
+d   under c(i): profiles at one coupling for different connectivity ranks
+e   under c(ii), the size of d: heatmap of the resonance index over coupling and
+    connectivity rank
 
 Resonance index: for every network realization the profile R^2(f) is fitted
 with a stretched exponential F(f) = a exp(-(f/f0)^beta) + c, and
@@ -28,17 +29,28 @@ network (data/transient/); the readout is trained on all outer folds but the
 first and applied to the first. Nothing is saved in data/. While adjusting the
 layout, SIMULATE_EXAMPLE = False skips it (only the input is then drawn).
 
+The three slow steps are shared among N_WORKERS processes: reading the
+accuracies, fitting the profiles (resonance index) and simulating the trials
+of the example. The results do not depend on N_WORKERS.
+
 The script is written panel by panel. Every axes is created by one line,
     ax = axes_mm(fig, left, top, width, height)
 with the position of its top left corner and its size in mm. Every data file
 that was not found is printed at the end.
 """
 import argparse
+import multiprocessing
+import os
 
-import numpy as np
-import matplotlib.pyplot as plt
-from matplotlib.colors import FuncNorm, ListedColormap
-from scipy.optimize import least_squares
+N_WORKERS = 32                                  # processes; 1: no parallel work
+if N_WORKERS > 1:                               # one numerical thread per process, as in the sweep
+    for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):    # scripts;
+        os.environ[variable] = "1"              # must be set before numpy is imported
+
+import numpy as np                              # noqa: E402
+import matplotlib.pyplot as plt                 # noqa: E402
+from matplotlib.colors import FuncNorm, ListedColormap      # noqa: E402
+from scipy.optimize import least_squares        # noqa: E402
 
 from common import (G_LISTS, MISSING, FONT, FONT_SMALL, FONT_TINY, figure, axes_mm, label_mm,
                     text_mm, network, decoded, save, report_missing, drawing_mm, draw_network,
@@ -69,8 +81,8 @@ EXAMPLE_INPUT = "sinusoid:f=12,A=0.3"
 # --- panel b: the couplings of the stacked profiles
 GS_STACKED = [0, 0.1, 0.15, 0.2, 0.6, 1.2, 2.4, 3.4, 7, 10]
 
-# --- panel c: input amplitudes at one coupling (nA: networks of the sweep)
-G_AMPLITUDES = 0.1                              # nA
+# --- panel c: input amplitudes at two couplings, (i) and (ii) (nA: networks of the sweep)
+G_AMPLITUDES = [0.1, 7]                         # nA
 AMPLITUDES = {0.05: NETS, 0.1: NETS, 0.3: NETS, 1: NETS}
 
 # --- panel d: connectivity ranks at one coupling
@@ -95,16 +107,53 @@ BLUE = "#0059b3"                                # color of the unstructured netw
 # =============================================================================
 
 PROFILES = {}                                   # profiles already read
+INDEX = {}                                      # their resonance index, per network
+
+
+def parallel(function, jobs):
+    """function(job) of every job, in their order, shared among N_WORKERS processes. The
+    processes are forked here, so they see everything defined before this call."""
+    if N_WORKERS > 1 and len(jobs) > 1:
+        with multiprocessing.get_context("fork").Pool(min(N_WORKERS, len(jobs))) as pool:
+            return pool.map(function, jobs, chunksize=1)
+    return [function(job) for job in jobs]
+
+
+def profile_key(conn, g, amplitude=A, nets=NETS):
+    if g == 0:                                  # no coupling: the files of the unstructured network
+        conn = UNSTRUCTURED
+    return (conn, g, amplitude, tuple(nets))
+
+
+def read_profiles(job):
+    """One job of the parallel reading. job: (key, whether the resonance index is wanted).
+    Returns the key, the profiles (nets, freqs), the index of each network (or None) and the
+    files that were not found (a process has its own MISSING list)."""
+    key, with_index = job
+    conn, g, amplitude, nets = key
+    before = len(MISSING)
+    per_net = np.array([[decoded(net, conn, g, I0, f"sinusoid:f={f},A={amplitude:g}")
+                         for f in FREQS] for net in nets])
+    return key, per_net, resonance_index(per_net) if with_index else None, MISSING[before:]
+
+
+def load_profiles(jobs):
+    """Reads the profiles of the jobs (see read_profiles) that are not yet read, in parallel."""
+    jobs = [job for job in dict.fromkeys(jobs) if job[0] not in PROFILES]
+    in_parallel = N_WORKERS > 1 and len(jobs) > 1
+    for key, per_net, index, missing in parallel(read_profiles, jobs):
+        PROFILES[key] = per_net
+        if index is not None:
+            INDEX[key] = index
+        if in_parallel:                         # found in another process: note them here
+            MISSING.extend(name for name in missing if name not in MISSING)
 
 
 def profiles(conn, g, amplitude=A, nets=NETS):
     """R^2 versus frequency of each network, array (nets, freqs)."""
-    if g == 0:                                  # no coupling: the files of the unstructured network
-        conn = UNSTRUCTURED
-    key = (conn, g, amplitude, tuple(nets))
+    key = profile_key(conn, g, amplitude, nets)
     if key not in PROFILES:
-        PROFILES[key] = np.array([[decoded(net, conn, g, I0, f"sinusoid:f={f},A={amplitude:g}")
-                                   for f in FREQS] for net in nets])
+        load_profiles([(key, False)])
     return PROFILES[key]
 
 
@@ -135,6 +184,19 @@ def resonance_index(per_net):
     return P
 
 
+EXAMPLE_CONTEXT = {}                            # what example_trial needs; set before the processes fork
+
+
+def example_trial(trial):
+    """One trial of the example: X'X and X'Y of its rates, and X if the trial is held out."""
+    c = EXAMPLE_CONTEXT
+    state = {key: value[trial] for key, value in c["states"].items()}
+    (times, neurons), _ = simulate(c["net"], state, c["signal"], t_stim)
+    rates = rates_from_spikes(times, neurons, t_stim)
+    X = np.column_stack([rates, np.ones(len(rates))])
+    return X.T @ X, X.T @ c["signal"], X if trial in c["test"] else None
+
+
 def example_reconstruction():
     """Simulates the trials of the example from the saved transient states, trains
     the readout as decode.py does (same rates, same folds, lambda by the same
@@ -156,19 +218,15 @@ def example_reconstruction():
     inner, outer = (np.array_split(rng.permutation(n_trials), k) for k in (n_inner, n_outer))
     test = outer[0]
 
-    print(f"panel a: simulating {n_trials} trials of {t_stim:g} ms (nothing is saved)", flush=True)
+    print(f"panel a: simulating {n_trials} trials of {t_stim:g} ms with {N_WORKERS} process(es) "
+          "(nothing is saved)", flush=True)
+    EXAMPLE_CONTEXT.update(net=net, states=states, signal=signal, test=set(test.tolist()))
     G, b, X_test = [], [], {}
-    for trial in range(n_trials):
-        state = {key: value[trial] for key, value in states.items()}
-        (times, neurons), _ = simulate(net, state, signal, t_stim)
-        rates = rates_from_spikes(times, neurons, t_stim)
-        X = np.column_stack([rates, np.ones(len(rates))])
-        G.append(X.T @ X)
-        b.append(X.T @ signal)
-        if trial in test:
+    for trial, (gram, moment, X) in enumerate(parallel(example_trial, list(range(n_trials)))):
+        G.append(gram)
+        b.append(moment)
+        if X is not None:
             X_test[trial] = X
-        if (trial + 1) % 10 == 0:
-            print(f"  trial {trial + 1}/{n_trials}", flush=True)
     G_all, b_all = sum(G), sum(b)
 
     folds = [split_fold(G, b, G_all, b_all, fold, signal) for fold in inner]
@@ -187,12 +245,19 @@ def example_reconstruction():
 
 # --- resonance index of every coupling and connectivity: (g, connectivity, net)
 conns = [f"rank{r}" for r in RANKS] + [UNSTRUCTURED]
-conn_labels = [str(r) for r in RANKS] + ["unstr.\n($p$ = 0.1)"]
+conn_labels = [str(r) for r in RANKS] + ["unstr."]
 P = np.full((len(GS), len(conns), len(NETS)), np.nan)
+# everything the figure shows is read first, in parallel: the profiles of the heatmap with
+# their resonance index, and the profiles of the other amplitudes of panel c
+grid_keys = [profile_key(conn, g) for g in GS for conn in conns]
+amplitude_keys = [profile_key(UNSTRUCTURED, g, amplitude, nets)
+                  for g in G_AMPLITUDES for amplitude, nets in AMPLITUDES.items()]
+print(f"reading and fitting {len(set(grid_keys))} + {len(set(amplitude_keys) - set(grid_keys))} profiles "
+      f"with {N_WORKERS} process(es)", flush=True)
+load_profiles([(key, True) for key in grid_keys] + [(key, False) for key in amplitude_keys])
 for i, g in enumerate(GS):
-    print(f"reading the profiles of g = {g:g} nA", flush=True)
     for j, conn in enumerate(conns):
-        P[i, j] = resonance_index(profiles(conn, g))
+        P[i, j] = INDEX[profile_key(conn, g)]
 P_mean = np.nanmean(P, axis=2)
 P_sem = np.nanstd(P, axis=2, ddof=1) / np.sqrt(np.isfinite(P).sum(axis=2))
 
@@ -212,9 +277,9 @@ example = example_reconstruction() if SIMULATE_EXAMPLE else None
 
 
 # =============================================================================
-# FIGURE: 180 mm wide, 158 mm high; all positions below in mm from the top left
+# FIGURE: 180 mm wide, 118 mm high; all positions below in mm from the top left
 # =============================================================================
-fig = figure("double", 138, layout="none")
+fig = figure("double", 118, layout="none")
 t = np.arange(round(t_stim / dt)) * dt          # ms
 
 # =============================================================================
@@ -324,7 +389,7 @@ text_mm(fig, 82, 6, "Decoder", ha="center", fontsize=FONT)
 # PANEL b: profiles of the unstructured network stacked by coupling
 # =============================================================================
 label_mm(fig, 102, 2, "b")
-ax_b = axes_mm(fig, 114, 9, 52, 119)
+ax_b = axes_mm(fig, 114, 9, 52, 99)
 
 step = 1.15                                     # vertical distance of the profiles, in units of R^2
 for k, g in enumerate(GS_STACKED):
@@ -368,38 +433,41 @@ ax_b.text(0.5, 1.0, f"{UNSTRUCTURED_LABEL}\n$I_0$ = {I0:g} nA, $h$ = {A:g} nA",
           transform=ax_b.transAxes, ha="center", va="bottom", fontsize=FONT_SMALL, linespacing=1.3)
 
 # =============================================================================
-# PANEL c: input amplitude
+# PANEL c: input amplitude, (i) at a low and (ii) at a high coupling
 # =============================================================================
-label_mm(fig, 4, 37, "c")
-ax_c = axes_mm(fig, 13, 43, 33, 23)
+label_mm(fig, 4, 37, r"$\mathbf{c}$(i)", fontweight="normal")
+label_mm(fig, 52, 37, "(ii)", fontweight="normal")
+ax_c1 = axes_mm(fig, 13, 43, 33, 23)
+ax_c2 = axes_mm(fig, 61, 43, 33, 23)
 
-# one line per input amplitude (mean over the networks of that amplitude); dashed: the main sweep
+# one line per input amplitude (mean over the networks of that amplitude)
 colors_A = plt.cm.Greens(np.linspace(0.4, 0.95, len(AMPLITUDES)))
-for (amplitude, nets), color in zip(AMPLITUDES.items(), colors_A):
-    per_net = profiles(UNSTRUCTURED, G_AMPLITUDES, amplitude, nets)
-    mean = np.nanmean(per_net, axis=0)
-    sem = np.nanstd(per_net, axis=0, ddof=1) / np.sqrt(np.isfinite(per_net).sum(axis=0))
-    ax_c.fill_between(FREQS, mean - sem, mean + sem, color=color, alpha=0.2, lw=0)
-    # if amplitude == A:                          # the profile of panel b: its colour there
-    #     color = CMAP_P(norm_P(P_mean[GS.index(G_AMPLITUDES), conns.index(UNSTRUCTURED)]))
-    ax_c.plot(FREQS, mean, color=color, lw=0.8, ls="-",
-              label=f"{amplitude:g} nA")
-
-ax_c.set_xlim(0, FREQS[-1])
-ax_c.set_xlabel("Input frequency $f$ (Hz)")
-ax_c.set_ylabel("Accuracy $R^2$")
-ax_c.legend(title="Input amplitude $h$", loc="upper right", bbox_to_anchor=(1.1, 1.02), ncol=2, fontsize=FONT_TINY,
-            title_fontsize=FONT_TINY, borderaxespad=0.2, handlelength=1.50)
-ax_c.text(0.5, 1.02, f"{UNSTRUCTURED_LABEL}, $g$ = {G_AMPLITUDES:g} nA", transform=ax_c.transAxes,
-          ha="center", va="bottom", fontsize=FONT_SMALL)
-ax_c.set_yticks([0,0.4,0.8])
-ax_c.text(0.25, 0.9, f"$I_0$ = {I0:g} nA", transform=ax_c.transAxes,
-           ha="center", va="bottom", fontsize=FONT_TINY)
+for ax, g in zip((ax_c1, ax_c2), G_AMPLITUDES):
+    for (amplitude, nets), color in zip(AMPLITUDES.items(), colors_A):
+        per_net = profiles(UNSTRUCTURED, g, amplitude, nets)
+        mean = np.nanmean(per_net, axis=0)
+        sem = np.nanstd(per_net, axis=0, ddof=1) / np.sqrt(np.isfinite(per_net).sum(axis=0))
+        ax.fill_between(FREQS, mean - sem, mean + sem, color=color, alpha=0.2, lw=0)
+        ax.plot(FREQS, mean, color=color, lw=0.8, ls="-", label=f"{amplitude:g} nA")
+    ax.set_xlim(0, FREQS[-1])
+    ax.set_xlabel("Input frequency $f$ (Hz)")
+    ax.set_ylabel("Accuracy $R^2$")
+    ax.text(0.5, 1.02, f"{UNSTRUCTURED_LABEL}\n$g$ = {g:g} nA", transform=ax.transAxes,
+            ha="center", va="bottom", fontsize=FONT_SMALL, linespacing=1.3)
+    ax.set_yticks([0, 0.4, 0.8])
+    ax.text(0.25, 0.9, f"$I_0$ = {I0:g} nA", transform=ax.transAxes,
+            ha="center", va="bottom", fontsize=FONT_TINY)
+ax_c2.set_ylim(ax_c1.get_ylim())                # the same scale in (i) and (ii)
+# the legend of the amplitudes, once, in (i)
+ax_c1.legend(title="Input amplitude $h$", loc="upper right", bbox_to_anchor=(1.1, 1.02), ncol=2, fontsize=FONT_TINY,
+             title_fontsize=FONT_TINY, borderaxespad=0.2, handlelength=1.50)
+ax_c2.legend(title="Input amplitude $h$", loc="upper right", bbox_to_anchor=(1.1, 1.02), ncol=2, fontsize=FONT_TINY,
+             title_fontsize=FONT_TINY, borderaxespad=0.2, handlelength=1.50)
 # =============================================================================
-# PANEL d: connectivity rank
+# PANEL d (under c(i)): connectivity rank
 # =============================================================================
-label_mm(fig, 52, 37, "d")
-ax_d = axes_mm(fig, 61, 43, 33, 23)
+label_mm(fig, 4, 78, "d")
+ax_d = axes_mm(fig, 13, 84, 33, 23)
 
 # one line per rank; dashed: the unstructured network
 greys = plt.cm.Greys(np.linspace(0.35, 1.0, len(RANKS_SHOWN)))
@@ -419,34 +487,37 @@ ax_d.plot(FREQS, mean, color=color_unstr, lw=0.8, ls="-", label=f"unstr.\n($p$ =
 ax_d.set_xlim(0, FREQS[-1])
 ax_d.set_xlabel("Input frequency $f$ (Hz)")
 ax_d.set_ylabel("Accuracy $R^2$")
-ax_d.legend(title="Connectivity rank", loc="upper right", bbox_to_anchor=(1.1, 1.02), title_fontsize=FONT_TINY, fontsize=FONT_TINY, ncol=2, borderaxespad=0.2, handlelength=1.50)
+ax_d.legend(title="Connectivity rank", loc="upper right", bbox_to_anchor=(1.1, 0.95), title_fontsize=FONT_TINY, fontsize=FONT_TINY, ncol=2, borderaxespad=0.2, handlelength=1.50)
 ax_d.text(0.5, 1.02, f"$g$ = {G_RANKS:g} nA, $h$ = {A:g} nA", transform=ax_d.transAxes,
           ha="center", va="bottom", fontsize=FONT_SMALL)
 ax_d.set_yticks([0,0.4,0.8])
 ax_d.text(0.25, 0.9, f"$I_0$ = {I0:g} nA", transform=ax_d.transAxes,
            ha="center", va="bottom", fontsize=FONT_TINY)
 # =============================================================================
-# PANEL e: heatmap of the resonance index over coupling and connectivity
+# PANEL e (under c(ii)): heatmap of the resonance index over coupling and connectivity, as high
+# as d and a little narrower: its colour bar is beside it
 # =============================================================================
-label_mm(fig, 4, 78, "e")
-ax_e = axes_mm(fig, 13, 84, 64, 41)
-ax_e_bar = axes_mm(fig, 79, 84, 4, 41)
+label_mm(fig, 52, 78, "e")
+ax_e = axes_mm(fig, 61, 84, 29, 23)
+ax_e_bar = axes_mm(fig, 91.5, 84, 2.5, 23)
 
 GS_HEAT = GS[1:]                                # the heatmap without g = 0
 image = ax_e.imshow(P_mean[1:], origin="lower", aspect="auto", cmap=CMAP_P, norm=norm_P,
                     interpolation="nearest")
-ax_e.set_xticks(range(len(conns)), conn_labels)
+# every connectivity has a tick; at this size only every second rank and the unstructured
+# network are named
+ax_e.set_xticks(range(len(conns)), [label if k % 2 == 0 else "" for k, label in enumerate(conn_labels)])
 ax_e.set_yticks([GS_HEAT.index(g) for g in G_TICKS], [f"{g:g}" for g in G_TICKS])
 ax_e.tick_params(length=1.5)
 for spine in ax_e.spines.values():
     spine.set_visible(True)
 ax_e.set_xlabel("Connectivity rank $R$")
-ax_e.set_ylabel("Coupling strength $g$ (nA)")
+ax_e.set_ylabel("Coupling $g$ (nA)")
 ax_e.text(0.5, 1.02, f"$I_0$ = {I0:g} nA, $h$ = {A:g} nA", transform=ax_e.transAxes,
           ha="center", va="bottom", fontsize=FONT_SMALL)
 
 bar_P = fig.colorbar(image, cax=ax_e_bar, ticks=[0, 0.02, 0.08, 0.14], format="%g")
-bar_P.set_label(INDEX_NAME, fontsize=FONT)
+bar_P.set_label(INDEX_NAME, fontsize=FONT_SMALL)       # the bar is 23 mm high
 bar_P.ax.tick_params(labelsize=FONT_SMALL, length=1.5)
 bar_P.outline.set_linewidth(0.5)
 

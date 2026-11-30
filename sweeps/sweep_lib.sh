@@ -158,3 +158,18 @@ sweep_evoked_decode() {
         done
     done | run_parallel
 }
+
+
+# sweep_decode_outputs A OPTIONS...: decode_outputs.py for every network and every set number of
+# INPUT_SETS, at input amplitude A. One job reads the spikes of an input once and decodes all
+# the outputs chosen by OPTIONS (--encoding, --matched R:N, --ordinary; see decode_outputs.py).
+# Paste this function at the end of sweeps/sweep_lib.sh.
+sweep_decode_outputs() {
+    local A=$1 network number
+    shift
+    networks | while read -r network; do
+        for number in "${INPUT_SETS[@]}"; do
+            echo "$PYTHON decode_outputs.py $network --input $(set_specs "$A" "$number") --set $number $*"
+        done
+    done | run_parallel
+}

@@ -32,7 +32,7 @@ sweep_evoked_decode
 #==============================================================
 NETS=(0 1 2 3 4)
 CONNS=(p0.1)
-GS=(0.1 1.2)
+GS=(0.1 1.2 7)
 I0S=(1.6)
 INPUTS=()
 for A in 0.05 0.1; do
@@ -121,20 +121,20 @@ TARGETS=(same)
 sweep_transients
 sweep_evoked_decode
 
-# # --- Component analysis: each combination of sinusoids (COMBO_2, COMBO_3,
-# #     COMBO_5 in sweep_lib.sh) is encoded once as their sum and once per
-# #     component alone, with the same phase and amplitude
-# #==============================================================
-# NETS=(0)
-# CONNS=(p0.1)
-# GS=(0 0.1 1.2 5)
-# I0S=(1.6)
-# mapfile -t INPUTS < <(for combo in "${COMBO_2[@]}" "${COMBO_3[@]}" "${COMBO_5[@]}"; do
-#                           component_specs "$combo"
-#                       done | sort -u)
-# TARGETS=(same)
-# sweep_transients
-# sweep_evoked_decode
+# --- Component analysis: each combination of sinusoids (COMBO_2, COMBO_3,
+#     COMBO_5 in sweep_lib.sh) is encoded once as their sum and once per
+#     component alone, with the same phase and amplitude
+#==============================================================
+NETS=(0)
+CONNS=(p0.1)
+GS=(1.2 5)
+I0S=(1.6)
+mapfile -t INPUTS < <(for combo in "${COMBO_2[@]}" "${COMBO_3[@]}" "${COMBO_5[@]}"; do
+                          component_specs "$combo"
+                      done | sort -u)
+TARGETS=(same)
+sweep_transients
+sweep_evoked_decode
 
 
 echo "#======================================================================================="

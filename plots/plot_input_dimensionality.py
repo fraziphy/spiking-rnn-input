@@ -10,15 +10,24 @@ b(ii)   space left empty for the schematic of the two readouts; printed are its
         (transformation), on one held-out trial. The example is the input of
         a(i), drawn at the same size
 c(i), (ii)  encoding and transformation accuracy against the measured
-        dimensionality of the input, one dot per input, coloured by that
-        dimensionality (the colour scale of d)
-d       transformation against encoding accuracy, one dot per input, coloured by
-        its dimensionality; the coloured line joins the two regression lines of
+        dimensionality of the input, one dot per input
+d       under c(i), why encoding falls: feature-selective neurons, the
+        representation rho of the feature they receive and of the features
+        they do not receive, against input dimensionality
+e       under c(ii), why transformation rises: dimensionality of the response
+        against input dimensionality
+f       transformation against encoding accuracy (square axes), one dot per input,
+        coloured by its dimensionality; the coloured line joins the two regression lines of
         c: the point (encoding, transformation) they predict for each
         dimensionality
 
 Input dimensionality: the participation ratio of the five features of the
-input signal, computed by the function the simulation uses.
+input signal, computed by the function the simulation uses. The inputs are
+those of sweeps/dimensionality_inputs.sh (list MAIN): chosen from the signals
+alone so that their dimensionality is sampled uniformly from 1.5 to 5. The measures of d
+and e are defined in common.py (input_measures) and computed from the spikes
+the sweep kept (data/evoked/), on every fresh run: about a second per input,
+shared among N_WORKERS processes.
 
 The example of panel b(ii) is not simulated: the sweep kept the spikes
 (data/evoked/). The readouts are trained as decode.py does (same rates, same
@@ -31,20 +40,29 @@ The file has three blocks, separated by "# %%" lines (cells in Jupyter):
               that was not found; nothing is drawn
     PLOT      draws the figure from D only; no file is read
 """
-import numpy as np
-import matplotlib.pyplot as plt
-from matplotlib.collections import LineCollection
-from matplotlib.colors import Normalize
-from scipy.stats import linregress
+import os
 
-from common import (MISSING, FONT, FONT_SMALL, FONT_TINY, figure, axes_mm, label_mm, text_mm,
+N_WORKERS = 32                                  # processes that read the spikes; 1: no parallel work
+if N_WORKERS > 1:                               # one numerical thread per process, as in the sweep
+    for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):    # scripts;
+        os.environ[variable] = "1"              # must be set before numpy is imported
+
+import numpy as np                              # noqa: E402
+import matplotlib.pyplot as plt                 # noqa: E402
+from matplotlib.collections import LineCollection   # noqa: E402
+from matplotlib.colors import Normalize         # noqa: E402
+from matplotlib.lines import Line2D             # noqa: E402
+from scipy.stats import linregress              # noqa: E402
+
+from common import (MISSING, FONT, FONT_SMALL, FONT_TINY, figure, axes_mm, label_mm, text_mm,     # noqa: E402
                     drawing_mm, draw_network, draw_spikes, draw_projections, draw_arrow, draw_neuron,
-                    network, decoded, save, report_missing)
-from snn import store
-from snn.inputs import parse_spec, make_signal, participation_ratio
-from snn.model import make_rng
-from snn.params import dt, t_stim, n_inner, n_outer
-from snn.readout import trial_rates, split_fold, choose_lambda
+                    network, decoded, save, report_missing, measure_inputs,
+                    dimensionality_inputs)
+from snn import store                           # noqa: E402
+from snn.inputs import parse_spec, make_signal, participation_ratio     # noqa: E402
+from snn.model import make_rng, build_input_matrix      # noqa: E402
+from snn.params import dt, t_stim, n_inner, n_outer     # noqa: E402
+from snn.readout import trial_rates, split_fold, choose_lambda          # noqa: E402
 
 # --- values of the sweep (keep in step with run_input_dimensionality.sh)
 NET, CONN, G, I0 = 0, "p0.1", 1.0, 1.8          # network id, connectivity, g (nA), I0 (nA)
@@ -52,17 +70,20 @@ F = "4:4:52"                                    # Hz, frequencies of every featu
 A = 0.1                                         # nA, amplitude of every sinusoid
 K = 5                                           # features
 DS = [1, 2, 3, 4, 5]                            # nominal dimensionalities
-N_IDS = 200                                     # inputs per nominal dimensionality
+# the inputs of the sweep, pairs (d, id): chosen by sweeps/design_dimensionality.py so that the
+# input dimensionality is sampled uniformly (14 bins from 1.5 to 5, 60 inputs per bin) and the
+# mean |correlation| between the target and the features is the same at every dimensionality
+INPUTS = dimensionality_inputs()["MAIN"]
 TARGET = f"multifeature:F={F},A={A:g},k=1,d=1,id=0"         # target of the transformation
 
 
 def input_spec(d, seed):
     return f"multifeature:F={F},A={A:g},k={K},d={d},id={seed}"
 
-
-# --- panel a: the two example inputs (nominal dimensionality, id)
-EXAMPLE_HIGH = (5, 90)
-EXAMPLE_LOW = (1, 90)
+# --- panel a: the two example inputs (nominal dimensionality, id); they must be inputs of the
+# sweep (INPUTS is ordered by dimensionality: the first are the lowest, the last the highest)
+EXAMPLE_HIGH = INPUTS[-1]
+EXAMPLE_LOW = INPUTS[0]
 # --- panel b(ii): the example of the two readouts, the input of a(i)
 READ_EXAMPLE = True                             # False: skip it (the panel then stays empty)
 EXAMPLE = EXAMPLE_HIGH                          # nominal dimensionality, id
@@ -72,6 +93,8 @@ COLORS_FEATURE = ["#999999", "#7f1010", "#984ea3", "#a65628", "#e78ac3"]    # fe
 COLOR_TRANSFORMATION = "#4daf4a"                # output of the transformation readout
 CMAP_DIM = plt.cm.plasma                        # colours of the input dimensionality
 NORM_DIM = Normalize(1, K)
+COLOR_DOTS = "0.35"                             # dots of the panels whose x axis is the input dimensionality
+COLOR_RECEIVED, COLOR_OTHER = "#e7298a", "#a6761d"    # panel d: received, non-received features
 
 
 def example_readouts():
@@ -141,14 +164,13 @@ D = {}
 
 # --- every input of the sweep: nominal and measured dimensionality, the two accuracies
 nominal, measured, encoding, transformation = [], [], [], []
-for d in DS:
-    print(f"reading the inputs of nominal dimensionality {d}", flush=True)
-    for seed in range(N_IDS):
-        spec = input_spec(d, seed)
-        nominal.append(d)
-        measured.append(participation_ratio(make_signal(parse_spec(spec), "input", t_stim)))
-        encoding.append(decoded(NET, CONN, G, I0, spec))
-        transformation.append(decoded(NET, CONN, G, I0, spec, TARGET))
+print(f"reading the accuracies of {len(INPUTS)} inputs", flush=True)
+for d, seed in INPUTS:
+    spec = input_spec(d, seed)
+    nominal.append(d)
+    measured.append(participation_ratio(make_signal(parse_spec(spec), "input", t_stim)))
+    encoding.append(decoded(NET, CONN, G, I0, spec))
+    transformation.append(decoded(NET, CONN, G, I0, spec, TARGET))
 D["nominal"], D["dimensionality"] = np.array(nominal), np.array(measured)
 D["encoding"], D["transformation"] = np.array(encoding), np.array(transformation)
 
@@ -178,14 +200,21 @@ if D["example"] is not None:
           f"R2 of the fold, encoding {D['example']['r2_encoding']:.3f}, "
           f"transformation {D['example']['r2_transformation']:.3f}")
 
+# --- panels d and e: the measures from the spikes of every input (same order as above)
+paths = [store.path("evoked", {**network(NET, CONN, G, I0), "input": parse_spec(input_spec(d, seed))})
+         for d, seed in INPUTS]
+measures, missing = measure_inputs(paths, build_input_matrix(NET, K), N_WORKERS)
+MISSING.extend(missing)
+D.update(measures)
+D["have_spikes"] = "rate" in D
 report_missing()
 
 
 # %% PLOT: draws from D only; run this block again after every change of the layout
 # =============================================================================
-# FIGURE: 180 mm wide, 128 mm high; all positions below in mm from the top left
+# FIGURE: 180 mm wide, 120 mm high; all positions below in mm from the top left
 # =============================================================================
-fig = figure("double", 128, layout="none")
+fig = figure("double", 120, layout="none")
 TRACES_TOP, TRACES_HEIGHT, TRACES_WIDTH = 13.0, 26.0, 26.0     # mm: the stacked features of a and b(ii)
 STEP = 12 * A                                   # nA, vertical distance of the stacked features
 
@@ -301,42 +330,80 @@ draw_arrow(ax_draw, (123, 37.5), (138, 37.5), BLUE, head=4)
 text_mm(fig, 130.5, 38.5, "Input encoding", ha="center", fontsize=FONT)
 
 # =============================================================================
+# ROW 2: a 2 x 2 block, encoding (left column) and transformation (right column), the result
+# above (c) and what explains it below (d, e); beside it the trade-off (f), a square as high as
+# the block
+# =============================================================================
+BLOCK_X = [16.0, 63.0]                          # mm, left edge of the two columns of the block
+BLOCK_Y = [54.0, 92.0]                          # mm, top of its two rows
+BLOCK_WIDTH = 30.0
+BLOCK_HEIGHTS = [26.0, 16.0]                    # mm: the results (c) are higher than d and e
+F_X = 110.0                                     # mm, left edge of panel f
+F_SIDE = BLOCK_Y[1] + BLOCK_HEIGHTS[1] - BLOCK_Y[0]     # mm, width and height of panel f: 54
+X_DIM = "Input dimensionality"
+
+# =============================================================================
 # PANEL c: (i) encoding and (ii) transformation accuracy against input dimensionality
 # =============================================================================
 label_mm(fig, 3, 50, r"$\mathbf{c}$(i)", fontweight="normal")
-label_mm(fig, 3, 84, "(ii)", fontweight="normal")
-ax_c1 = axes_mm(fig, 16, 54, 54, 30)
-ax_c2 = axes_mm(fig, 16, 88, 54, 30)
-ax_c_bar = axes_mm(fig, 72, 54, 3.5, 64)        # colour bar of c, spanning (i) and (ii)
+label_mm(fig, 50, 50, "(ii)", fontweight="normal")
+ax_c1 = axes_mm(fig, BLOCK_X[0], BLOCK_Y[0], BLOCK_WIDTH, BLOCK_HEIGHTS[0])
+ax_c2 = axes_mm(fig, BLOCK_X[1], BLOCK_Y[0], BLOCK_WIDTH, BLOCK_HEIGHTS[0])
 
 x_fit = np.array([np.nanmin(D["dimensionality"]), np.nanmax(D["dimensionality"])])
 for ax, name in ((ax_c1, "encoding"), (ax_c2, "transformation")):
-    ax.scatter(D["dimensionality"], D[name], c=D["dimensionality"], cmap=CMAP_DIM, norm=NORM_DIM,
-               s=6, alpha=0.4, lw=0)
+    ax.scatter(D["dimensionality"], D[name], color=COLOR_DOTS, s=4, alpha=0.4, lw=0)
     fit = D[f"fit_{name}"]
     if fit is not None:
         ax.plot(x_fit, fit.intercept + fit.slope * x_fit, color="k", lw=1.2)
-        ax.text(0.98, 0.95, f"$r$ = {fit.rvalue:.2f}", transform=ax.transAxes, ha="right", va="top",
+        ax.text(0.98, 0.97, f"$r$ = {fit.rvalue:.2f}", transform=ax.transAxes, ha="right", va="top",
                 fontsize=FONT_SMALL)
 ax_c1.set_ylabel("Encoding\naccuracy $R^2$")
 ax_c2.set_ylabel("Transformation\naccuracy $R^2$")
-ax_c2.set_xlabel("Input dimensionality")
-ax_c1.tick_params(axis="x", labelbottom=False)
-fig.align_ylabels([ax_c1, ax_c2])
-bar_c = fig.colorbar(plt.cm.ScalarMappable(NORM_DIM, CMAP_DIM), cax=ax_c_bar, ticks=DS)
-bar_c.set_label("Input dimensionality", fontsize=FONT)
-bar_c.ax.tick_params(labelsize=FONT_SMALL, length=1.5)
-bar_c.outline.set_linewidth(0.5)
 
 # =============================================================================
-# PANEL d: the trade-off, transformation against encoding accuracy
+# PANEL d (under c(i)): feature-selective neurons, representation of the received feature and of
+# the non-received features. PANEL e (under c(ii)): dimensionality of the response
 # =============================================================================
-label_mm(fig, 92, 50, "d")
-ax_d = axes_mm(fig, 102, 54, 62, 64)
-ax_d_bar = axes_mm(fig, 166, 54, 3.5, 64)
+label_mm(fig, 3, 88, "d")
+label_mm(fig, 50, 88, "e")
+ax_d = axes_mm(fig, BLOCK_X[0], BLOCK_Y[1], BLOCK_WIDTH, BLOCK_HEIGHTS[1])
+ax_e = axes_mm(fig, BLOCK_X[1], BLOCK_Y[1], BLOCK_WIDTH, BLOCK_HEIGHTS[1])
 
-dots = ax_d.scatter(D["encoding"], D["transformation"], c=D["dimensionality"], cmap=CMAP_DIM,
-                    norm=NORM_DIM, s=7, alpha=0.4, lw=0)
+if D["have_spikes"]:
+    for key, color in (("rho received feature-selective", COLOR_RECEIVED),
+                       ("rho non-received feature-selective", COLOR_OTHER)):
+        ax_d.scatter(D["dimensionality"], D[key], color=color, s=4, alpha=0.35, lw=0)
+    ax_e.scatter(D["dimensionality"], D["response_dimensionality"], color=COLOR_DOTS, s=4, alpha=0.4,
+                 lw=0)
+    low, high = ax_d.get_ylim()
+    ax_d.set_ylim(low, high + 0.5 * (high - low))           # room for the legend above the dots
+# the two clouds of d: a legend with black text, in the room above the dots
+handles = [Line2D([], [], marker="o", ls="", color=color, ms=3, mew=0)
+           for color in (COLOR_RECEIVED, COLOR_OTHER)]
+ax_d.legend(handles, ["received feature", "non-received features"], loc="upper right",
+            fontsize=FONT_TINY, borderaxespad=0, handletextpad=0.2, labelspacing=0.2)
+ax_d.text(0.02, 0.03, "feature-selective neurons", transform=ax_d.transAxes, ha="left", va="bottom",
+          fontsize=FONT_TINY)
+ax_d.set_ylabel("Feature\nrepresentation $\\rho$")
+ax_e.set_ylabel("Dimensionality\nof response")
+for top, bottom in ((ax_c1, ax_d), (ax_c2, ax_e)):      # every panel has its own x axis and label
+    bottom.set_xlim(top.get_xlim())
+    top.set_xlabel(X_DIM)
+    bottom.set_xlabel(X_DIM)
+fig.align_ylabels([ax_c1, ax_d])
+fig.align_ylabels([ax_c2, ax_e])
+
+# =============================================================================
+# PANEL f: the trade-off, transformation against encoding accuracy, on square axes; its colour
+# bar is the only one of the figure
+# =============================================================================
+label_mm(fig, 97, 50, "f")
+ax_f = axes_mm(fig, F_X, BLOCK_Y[0], F_SIDE, F_SIDE)
+ax_f_bar = axes_mm(fig, F_X + F_SIDE + 2, BLOCK_Y[0], 3, F_SIDE)
+
+ax_f.scatter(D["encoding"], D["transformation"], c=D["dimensionality"], cmap=CMAP_DIM,
+             norm=NORM_DIM, s=5, alpha=0.4, lw=0)
 
 # --- the coloured line: for each dimensionality, the point predicted by the two regressions of c
 fit_encoding, fit_transformation = D["fit_encoding"], D["fit_transformation"]
@@ -344,18 +411,18 @@ if fit_encoding is not None and fit_transformation is not None:
     dims = np.linspace(np.nanmin(D["dimensionality"]), np.nanmax(D["dimensionality"]), 100)
     x_line = fit_encoding.intercept + fit_encoding.slope * dims
     y_line = fit_transformation.intercept + fit_transformation.slope * dims
-    ax_d.plot(x_line, y_line, color="k", lw=4.6, solid_capstyle="butt", zorder=3)       # black edge
+    ax_f.plot(x_line, y_line, color="k", lw=3.8, solid_capstyle="butt", zorder=3)       # black edge
     points = np.column_stack([x_line, y_line])
-    ax_d.add_collection(LineCollection(np.stack([points[:-1], points[1:]], axis=1), array=dims[:-1],
-                                       cmap=CMAP_DIM, norm=NORM_DIM, lw=3.2, capstyle="butt",
+    ax_f.add_collection(LineCollection(np.stack([points[:-1], points[1:]], axis=1), array=dims[:-1],
+                                       cmap=CMAP_DIM, norm=NORM_DIM, lw=2.6, capstyle="butt",
                                        zorder=4))
 
-ax_d.set_xlabel("Encoding accuracy $R^2$")
-ax_d.set_ylabel("Transformation accuracy $R^2$")
-bar_d = fig.colorbar(plt.cm.ScalarMappable(NORM_DIM, CMAP_DIM), cax=ax_d_bar, ticks=DS)
-bar_d.set_label("Input dimensionality", fontsize=FONT)
-bar_d.ax.tick_params(labelsize=FONT_SMALL, length=1.5)
-bar_d.outline.set_linewidth(0.5)
+ax_f.set_xlabel("Encoding accuracy $R^2$")
+ax_f.set_ylabel("Transformation accuracy $R^2$")
+bar_f = fig.colorbar(plt.cm.ScalarMappable(NORM_DIM, CMAP_DIM), cax=ax_f_bar, ticks=DS)
+bar_f.set_label(X_DIM, fontsize=FONT)
+bar_f.ax.tick_params(labelsize=FONT_SMALL, length=1.5)
+bar_f.outline.set_linewidth(0.5)
 
 # =============================================================================
 # SAVE
