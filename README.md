@@ -404,3 +404,10 @@ and the interpretation of the results are the authors' own. A large language
 model (Claude, Anthropic) was used as a programming aid to make the simulation
 and decoding code faster and to assist in writing the plotting scripts. The authors
 checked the code and its outputs and take full responsibility for them.
+## Citation and licence
+
+Version 1.0 of this code, which produces the figures of the first submitted
+version of the manuscript, is archived at Zenodo:
+https://doi.org/10.5281/zenodo.24824560
+
+The code is released under the MIT License (see `LICENSE`).
