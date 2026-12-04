@@ -415,11 +415,11 @@ x_arrow = 1.04
 ax_b.annotate("", xy=(x_arrow, 1.0), xytext=(x_arrow, 0.0), xycoords="axes fraction",
               arrowprops=dict(arrowstyle="->", color="k", lw=0.8, shrinkA=0, shrinkB=0,
                               mutation_scale=7), annotation_clip=False)
-ax_b.text(x_arrow + 0.03, 0.20, "Low coupling strength $g$\nSingle-neuron regime", transform=ax_b.transAxes, rotation=90,
+ax_b.text(x_arrow + 0.03, 0.20, "Weak coupling strength $g$\nSingle-neuron regime", transform=ax_b.transAxes, rotation=90,
           ha="left", va="center", multialignment="center", linespacing=2.2, fontsize=FONT_SMALL)
 ax_b.text(x_arrow + 0.03, 0.55, "\nTransition", transform=ax_b.transAxes, rotation=90,
           ha="left", va="center", multialignment="center", linespacing=2.2, fontsize=FONT_SMALL)
-ax_b.text(x_arrow + 0.03, 0.85, "High coupling strength $g$\nCollective regime", transform=ax_b.transAxes, rotation=90,
+ax_b.text(x_arrow + 0.03, 0.85, "Strong coupling strength $g$\nCollective regime", transform=ax_b.transAxes, rotation=90,
           ha="left", va="center", multialignment="center", linespacing=2.2, fontsize=FONT_SMALL)
 
 ax_b.set_xlim(0, FREQS[-1])

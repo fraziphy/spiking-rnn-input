@@ -245,6 +245,7 @@ for c in D["conditions"]:
 report_missing()
 
 
+
 # %% PLOT: draws from D only; run this block again after every change of the layout
 # =============================================================================
 # FIGURE: 180 mm wide, 157 mm high; all positions below in mm from the top left
@@ -276,7 +277,7 @@ def write_rs(ax, x, y, where=(0.97, 0.95)):
 
 def note(ax, text, x=0.5, ha="center"):
     """A small line above the axes: the network and the parameters of the panel."""
-    ax.text(x, 1.03, text, transform=ax.transAxes, ha=ha, va="bottom", fontsize=FONT_TINY)
+    ax.text(x, 1.03, text, transform=ax.transAxes, ha=ha, va="bottom", fontsize=FONT_SMALL)
 
 def line_with_dots(ax, y, pieces):
     """One line of black text above the axes, starting at its left edge. pieces: texts, and
@@ -392,7 +393,7 @@ if D["have_spikes"]:
     for name, color in COLORS_GROUP.items():
         dots(ax_c2, x_dim, M[f"rho {name}"], color=color,
              zorder=3 if name == "feature-selective" else 2)
-    group_legend(ax_c2, bbox_to_anchor=(0.5, 0.5))
+    group_legend(ax_c2, bbox_to_anchor=(0.4, 0.54))
     share_ylim(ax_c1, ax_c2)
 note(ax_c1, CONDITION)
 for ax in (ax_c1, ax_c2):
@@ -401,7 +402,7 @@ for ax in (ax_c1, ax_c2):
 ax_c1.text(0.5, 0.6, "averaged across\nall neurons and\nall input features", transform=ax_c1.transAxes,
            ha="center", va="bottom", fontsize=FONT_TINY)
 ax_c2.text(0.5, 0.96, "averaged within each neuron group,\nacross all input features",
-           transform=ax_c2.transAxes, ha="center", va="bottom", fontsize=FONT_TINY)
+           transform=ax_c2.transAxes, ha="center", va="bottom", fontsize=FONT_SMALL)
 
 # =============================================================================
 # PANEL d (row 2, right): the two accuracies against what explains them, dots coloured by the
@@ -424,7 +425,6 @@ if D["have_spikes"]:
     r, n = write_rs(ax_d2, M["response_dimensionality"], M["transformation"], where=(0.97, 0.12))
     print(f"panel d(ii): Spearman r_s = {r:.3f}, n = {n} inputs")
 note(ax_d1, CONDITION)
-note(ax_d2, CONDITION)
 ax_d1.set_xlabel(r"$\rho$ of non-received features" "\n(feature-selective neurons)")
 ax_d1.set_ylabel("Encoding accuracy $R^2$")
 ax_d2.set_xlabel("Dimensionality of response")
@@ -441,6 +441,11 @@ label_mm(fig, LETTERS[0], ROWS[2] - 6, r"$\mathbf{e}$(i)", fontweight="normal")
 ax_e1 = axes_mm(fig, COLUMNS[0], ROWS[2], 40, 40)
 ax_e1_bar = axes_mm(fig, COLUMNS[0] + 42, ROWS[2], 2.5, 40)
 note(ax_e1, f"unstructured network ($p$ = {CONN[1:]}), $I_0$ = {I0:g} nA")
+
+# where the label of a coupling goes: end of its line (-1: upper, 0: lower), offset in points,
+# and which side of the text is anchored. Couplings not listed here use E1_LABEL_DEFAULT
+E1_LABEL_DEFAULT = dict(end=-1, offset=(0, 4), ha="center", va="bottom")
+E1_LABELS = {5: dict(end=0, offset=(0, -4), ha="center", va="top")}
 
 for c in D["conditions"]:
     if c["group"] not in ("Main sweep", "Coupling strength $g$") or c["g"] not in GS_TRADEOFF:
@@ -459,9 +464,10 @@ for c in D["conditions"]:
     ax_e1.add_collection(LineCollection(np.stack([points[:-1], points[1:]], axis=1), array=dims[:-1],
                                        cmap=CMAP_DIM, norm=NORM_DIM, lw=2.0, capstyle="butt",
                                        zorder=4))
-    ax_e1.annotate(f"$g$ = {c['g']:g} nA", xy=(x_line[-1], y_line[-1]), xytext=(0, 4),
-                  textcoords="offset points", ha="center", va="bottom", fontsize=FONT_SMALL,
-                  zorder=5)
+    place = E1_LABELS.get(c["g"], E1_LABEL_DEFAULT)
+    ax_e1.annotate(f"$g$ = {c['g']:g} nA", xy=(x_line[place["end"]], y_line[place["end"]]),
+                   xytext=place["offset"], textcoords="offset points", ha=place["ha"], va=place["va"],
+                   fontsize=FONT_SMALL, zorder=5)
 
 ax_e1.set_xlabel("Encoding accuracy $R^2$")
 ax_e1.set_ylabel("Transformation accuracy $R^2$")
@@ -542,7 +548,7 @@ ax_e2.spines["bottom"].set_visible(False)
 ax_e2.set_ylabel("Pearson correlation $r$\nwith input dimensionality")
 ax_e2.plot([], [], "o-", color=COLOR_ENCODING, ms=2.6, lw=0.8, label="encoding accuracy")
 ax_e2.plot([], [], "o-", color=COLOR_TRANSFORMATION, ms=2.6, lw=0.8, label="transformation accuracy")
-ax_e2.legend(loc="lower right", bbox_to_anchor=(1.0, 1.1), ncol=2, fontsize=FONT_TINY,
+ax_e2.legend(loc="lower right", bbox_to_anchor=(0.3, 1.), ncol=1, fontsize=FONT_TINY,
             borderaxespad=0, handlelength=1.5, columnspacing=1.0)
 
 # =============================================================================

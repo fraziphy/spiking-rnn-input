@@ -1,10 +1,10 @@
 """Main Figure 1: the network and its spontaneous activity (run_spontaneous_activity.sh).
 
-a(i)   space left empty for the schematic of the network; only its text is printed
+a(i)   the network with its background input and its legend (drawn by common.py)
 a(ii)  example connectivity matrices M, unstructured and structured
 b      constant current, raster and population rate of one unstructured network
-c, d   firing rate and dimensionality versus coupling, one line per constant current
-e      dimensionality versus coupling, one line per connectivity rank
+c-e    ISI CV, firing rate and dimensionality versus coupling, one line per constant current
+f      dimensionality versus coupling, one line per connectivity rank
 
 Lines are means over networks with the band of common.band. Every data file
 that was not found is printed at the end.
@@ -45,9 +45,9 @@ OPTIONS = {"transient": 1000.0, "duration": 10000.0, "kernel": 5.0,
 
 # --- the example network of the raster
 RASTER = {"net": 0, "conn": CONN, "g": 1.0, "I0": 1.8}
-T_RASTER = 250.0                                # ms
-T_PRE = 50.0                                    # ms drawn before the step of the input
-BIN = 5.0                                       # ms, bins of the population rate
+T_RASTER = 50.0                                # ms
+T_PRE = 10.0                                    # ms drawn before the step of the input
+BIN = 2.0                                       # ms, bins of the population rate
 
 # --- the example matrices
 N_SHOW = 25                                     # neurons
@@ -70,10 +70,17 @@ def spontaneous(net, conn, g, I0, key):
 
 
 def measures(nets, conn, gs, I0):
-    """Mean firing rate (Hz) and dimensionality, arrays (nets, gs)."""
+    """Mean firing rate (Hz), dimensionality and mean ISI CV, arrays (nets, gs).
+    The means are over neurons; neurons without a CV (too few spikes) are left out."""
     rate = np.array([[np.mean(spontaneous(net, conn, g, I0, "rates")) for g in gs] for net in nets])
     pr = np.array([[np.ravel(spontaneous(net, conn, g, I0, "pr"))[0] for g in gs] for net in nets])
-    return rate, pr
+    cv = np.full((len(nets), len(gs)), np.nan)
+    for i, net in enumerate(nets):
+        for j, g in enumerate(gs):
+            values = spontaneous(net, conn, g, I0, "cv")
+            if np.ndim(values) > 0 and np.isfinite(values).any():
+                cv[i, j] = np.nanmean(values)
+    return rate, pr, cv
 
 
 def raster_spikes():
@@ -102,19 +109,19 @@ def example_matrix(rng, kind, value, n=N_SHOW):
 
 
 # =============================================================================
-# FIGURE: 180 mm wide, 120 mm high; all positions below in mm from the top left
+# FIGURE: 180 mm wide, 113 mm high; all positions below in mm from the top left
 # =============================================================================
-fig = figure("double", 120, layout="none")
+fig = figure("double", 111, layout="none")
 
 # =============================================================================
 # PANEL a(i): the network with its background input and its legend (drawn by common.py)
 # =============================================================================
 label_mm(fig, 4, 2, r"$\mathbf{a}$(i)", fontweight="normal")
-NET_CENTRE, NET_DIAMETER = (36.5, 30.5), 23.5   # mm: the network
+NET_CENTRE, NET_DIAMETER = (36.5, 24.0), 23.5   # mm: the network
 STEP_LEFT, STEP_WIDTH, STEP_HEIGHT = 7.0, 6.5, 4.0          # mm: the step of the background input
 STEP_COLOR = "#1f4e9c"
 DOTS = dict(lw=0.5, dashes=(1, 1.6), head=1.2)  # style of the dotted arrows
-Y_LEGEND = [47.0, 50.2, 53.4, 56.6, 59.8]       # mm: tops of the five lines of the legend
+Y_LEGEND = [39.5, 42.7, 45.9, 49.1, 52.3]       # mm: tops of the five lines of the legend
 X_SYMBOL, X_TEXT = 15.0, 18.0                   # mm: centre of the two symbols, left of their text
 
 ax_draw = drawing_mm(fig)
@@ -136,8 +143,8 @@ draw_projections(ax_draw, [(fan_start, (fan_x, y_mid + dy), "k")
 
 # --- the connectivity: a dotted arrow from one connection up to its formula
 draw_projections(ax_draw, [(NET_CENTRE + np.array([0.30, -0.27]) * NET_DIAMETER,
-                            NET_CENTRE + np.array([0.34, -0.72]) * NET_DIAMETER, "k")], **DOTS)
-ax_draw.text(NET_CENTRE[0] + 0.34 * NET_DIAMETER, NET_CENTRE[1] - 0.76 * NET_DIAMETER,
+                            NET_CENTRE + np.array([0.34, -0.55]) * NET_DIAMETER, "k")], **DOTS)
+ax_draw.text(NET_CENTRE[0] + 0.34 * NET_DIAMETER, NET_CENTRE[1] - 0.59 * NET_DIAMETER,
              r"$J_{ij} = g\,M_{ij}$", ha="center", va="bottom", fontsize=FONT_SMALL)
 
 # --- the legend: two drawn symbols and three variables
@@ -162,11 +169,13 @@ M_p_top, M_p_bottom = (example_matrix(rng, "p", value) for value in EXAMPLES["p"
 M_r_top, M_r_bottom = (example_matrix(rng, "rank", value) for value in EXAMPLES["rank"])
 vmax = np.percentile(np.abs(np.concatenate([M_p_top, M_p_bottom, M_r_top, M_r_bottom], axis=None)), 99)
 
-ax_a2_p_top = axes_mm(fig, 72 + S, 19.5, 19, 19)        # unstructured, first p
-ax_a2_p_bottom = axes_mm(fig, 72 + S, 41.0, 19, 19)     # unstructured, second p
-ax_a2_r_top = axes_mm(fig, 105 + S, 19.5, 19, 19)       # structured, first rank
-ax_a2_r_bottom = axes_mm(fig, 105 + S, 41.0, 19, 19)    # structured, second rank
-ax_a2_bar = axes_mm(fig, 126 + S, 25.5, 1.5, 28.5)      # colorbar
+M_SIZE = 16.0                                   # mm, side of a matrix
+M_TOPS = [19.5, 38.0]                           # mm, tops of the two rows of matrices
+ax_a2_p_top = axes_mm(fig, 73.5 + S, M_TOPS[0], M_SIZE, M_SIZE)         # unstructured, first p
+ax_a2_p_bottom = axes_mm(fig, 73.5 + S, M_TOPS[1], M_SIZE, M_SIZE)      # unstructured, second p
+ax_a2_r_top = axes_mm(fig, 106.5 + S, M_TOPS[0], M_SIZE, M_SIZE)        # structured, first rank
+ax_a2_r_bottom = axes_mm(fig, 106.5 + S, M_TOPS[1], M_SIZE, M_SIZE)     # structured, second rank
+ax_a2_bar = axes_mm(fig, 125 + S, 24.75, 1.5, 24.0)     # colorbar
 
 matrices = [(ax_a2_p_top, M_p_top, f"p = {EXAMPLES['p'][0]:g}"),
             (ax_a2_p_bottom, M_p_bottom, f"p = {EXAMPLES['p'][1]:g}"),
@@ -181,7 +190,7 @@ for ax, M, name in matrices:
             va="center", fontsize=FONT_SMALL)
     ax.text(-0.07, 0.38, "$J = g$ ×", transform=ax.transAxes, ha="right", va="center",
             fontsize=FONT_SMALL)
-    ax.plot([-0.45, -0.07], [0.53, 0.53], transform=ax.transAxes, color="k", lw=0.5,
+    ax.plot([-0.52, -0.07], [0.53, 0.53], transform=ax.transAxes, color="k", lw=0.5,
         clip_on=False)
 
 bar_M = fig.colorbar(image, cax=ax_a2_bar)
@@ -200,7 +209,7 @@ text_mm(fig, 111.5 + S, 8.7, r"$M_{ij} = (RN)^{-1/2} \sum_{r=1}^{R} m_i^{(r)} n_
         va="center", fontsize=FONT_SMALL)
 text_mm(fig, 111.5 + S, 12.4, r"$m_i^{(r)}, n_j^{(r)}$ ~ $\mathcal{N}(0, 1)$",
         ha="center", fontsize=FONT_TINY, linespacing=1.3)
-text_mm(fig, 98 + S, 61.5, r"Var$(J_{ij}) = g^2/N$ for all $p$ and $R$", ha="center", fontsize=FONT_TINY)
+text_mm(fig, 98 + S, 55.5, r"Var$(J_{ij}) = g^2/N$ for all $p$ and $R$", ha="center", fontsize=FONT_TINY)
 
 # =============================================================================
 # PANEL b: step of the input, raster and population rate
@@ -212,8 +221,8 @@ label_mm(fig, 133, 2, "b")
 B_LEFT, B_WIDTH = 146.0, 31.0
 pre_mm = B_WIDTH * T_PRE / T_RASTER
 ax_b_input = axes_mm(fig, B_LEFT - pre_mm, 6, B_WIDTH + pre_mm, 4.5)
-ax_b_raster = axes_mm(fig, B_LEFT, 12.5, B_WIDTH, 33)
-ax_b_hist = axes_mm(fig, B_LEFT, 47.5, B_WIDTH, 8)
+ax_b_raster = axes_mm(fig, B_LEFT, 12.5, B_WIDTH, 26)
+ax_b_hist = axes_mm(fig, B_LEFT, 40.5, B_WIDTH, 8)
 
 times, neurons = raster_spikes()
 cv = spontaneous(RASTER["net"], RASTER["conn"], RASTER["g"], RASTER["I0"], "cv")   # 10-s recording
@@ -224,12 +233,12 @@ cv_text = f"{np.nanmean(cv):.2f} ± {np.nanstd(cv):.2f}" if have_cv else "n/a"
 t_input = np.array([-T_PRE, 0, 0, T_RASTER])
 y_input = np.array([0, 0, 1, 1])
 ax_b_input.plot(t_input, y_input, color=BLUE, lw=0.8)
-x_arrow = 10                                    # ms, position of the double arrow
+x_arrow = 2                                    # ms, position of the double arrow
 ax_b_input.annotate("", xy=(x_arrow, 1.0), xytext=(x_arrow, -0.05),
                     arrowprops=dict(arrowstyle="<->", color="k", lw=0.4, shrinkA=0, shrinkB=0,
                                     mutation_scale=4))
-ax_b_input.text(x_arrow + 6, 0.45, f"$I_0$ = {RASTER['I0']:g} nA", va="center", fontsize=FONT_TINY)
-ax_b_input.text(T_RASTER, -0.05, f"ISI CV = {cv_text}", ha="right", va="center", fontsize=FONT_TINY)
+ax_b_input.text(x_arrow + 1.25, 0.45, f"$I_0$ = {RASTER['I0']:g} nA", va="center", fontsize=FONT_TINY)
+# ax_b_input.text(T_RASTER, -0.05, f"ISI CV = {cv_text}", ha="right", va="center", fontsize=FONT_TINY)
 ax_b_input.text(T_RASTER / 2, 1.5, f"{UNSTRUCTURED}, $g$ = {RASTER['g']:g} nA", ha="center",
                 va="bottom", fontsize=FONT_TINY)
 ax_b_input.set_xlim(-T_PRE, T_RASTER)
@@ -263,56 +272,67 @@ if have_cv:
           f"{np.isfinite(cv).sum()} neurons with a CV)")
 
 # =============================================================================
-# PANEL c: firing rate versus coupling;  PANEL d: dimensionality versus coupling
+# PANELS c, d, e: ISI CV, firing rate and dimensionality versus coupling, one line per
+# constant current;  PANEL f: dimensionality versus coupling, one line per connectivity rank
 # =============================================================================
-label_mm(fig, 4, 67, "c")
-label_mm(fig, 62, 67, "d")
-ax_c = axes_mm(fig, 13, 73, 43, 37)
-ax_d = axes_mm(fig, 73, 73, 43, 37)
+ROW2, ROW2_HEIGHT = 70.0, 31.0                  # mm, top and height of the four axes
+COLUMNS, WIDTH = [13.0, 58.0, 102.5, 146.5], 30.5           # mm, left edges and width of the axes
+LETTERS = [4.0, 48.5, 93.5, 137.5]              # mm, left of the panel letters
+for left, letter in zip(LETTERS, "cdef"):
+    label_mm(fig, left, ROW2 - 6, letter)
+ax_c = axes_mm(fig, COLUMNS[0], ROW2, WIDTH, ROW2_HEIGHT)   # ISI CV
+ax_d = axes_mm(fig, COLUMNS[1], ROW2, WIDTH, ROW2_HEIGHT)   # firing rate
+ax_e = axes_mm(fig, COLUMNS[2], ROW2, WIDTH, ROW2_HEIGHT)   # dimensionality
+ax_f = axes_mm(fig, COLUMNS[3], ROW2, WIDTH, ROW2_HEIGHT)   # dimensionality, ranks
 
 blues = plt.cm.Blues(np.linspace(0.35, 0.95, len(I0S)))
 for I0, color in zip(I0S, blues):
-    rate, pr = measures(NETS, CONN, GS, I0)
-    band(ax_c, GS, rate, color, label=f"$I_0$ = {I0:g} nA")
-    band(ax_d, GS, pr, color, label=f"$I_0$ = {I0:g} nA")
+    rate, pr, cv = measures(NETS, CONN, GS, I0)
+    band(ax_c, GS, cv, color, label=f"$I_0$ = {I0:g} nA")
+    band(ax_d, GS, rate, color, label=f"$I_0$ = {I0:g} nA")
+    band(ax_e, GS, pr, color, label=f"$I_0$ = {I0:g} nA")
 
 ax_c.set_xlabel("Coupling strength $g$ (nA)")
-ax_c.set_ylabel("Firing rate (Hz)")
-ax_c.legend(title="Background input", title_fontsize=FONT_TINY, ncol=2, loc="upper left", fontsize=FONT_TINY, columnspacing=1.0, borderaxespad=0.2)
-ax_c.text(0.98, 0.06, UNSTRUCTURED, transform=ax_c.transAxes, ha="right", fontsize=FONT_TINY)
+ax_c.set_ylabel("Inter-spike interval CV")
+ax_c.set_ylim(0, None)
+ax_c.legend(title="Background input", title_fontsize=FONT_TINY, loc="lower right", fontsize=FONT_TINY,
+            borderaxespad=0.2)
+
 
 ax_d.set_xlabel("Coupling strength $g$ (nA)")
-ax_d.set_ylabel("Dimensionality of activity")
-ax_d.legend(title="Background input", title_fontsize=FONT_TINY, loc="lower center", fontsize=FONT_TINY, bbox_to_anchor=(0.5, 0.2))
-ax_d.text(0.98, 0.06, UNSTRUCTURED, transform=ax_d.transAxes, ha="right", fontsize=FONT_TINY)
-
-# =============================================================================
-# PANEL e: dimensionality versus coupling, one line per connectivity rank
-# =============================================================================
-label_mm(fig, 122, 67, "e")
-ax_e = axes_mm(fig, 133, 73, 43, 37)
-
-
-greys = plt.cm.Greys(np.linspace(0.3, 1.0, len(RANKS)))
-gs_ranks = GS
-for rank, color in zip(RANKS, greys):
-    _, pr = measures(NETS, f"rank{rank}", gs_ranks, I0_RANKS)
-    band(ax_e, gs_ranks, pr, color, label=f"$R$ = {rank}")
-_, pr = measures(NETS, CONN, GS, I0_RANKS)
-band(ax_e, GS, pr, blues[-1], ls="--", label=f"unstr.\n($p$ = {CONN[1:]})")
+ax_d.set_ylabel("Firing rate (Hz)")
+low, high = ax_d.get_ylim()
+ax_d.set_ylim(low, high + 0.15 * (high - low))    # 15% more room above the curves
+ax_d.legend(title="Background input", title_fontsize=FONT_TINY, ncol=2, loc="upper left", fontsize=FONT_TINY, columnspacing=1.0, borderaxespad=0.2)
 
 ax_e.set_xlabel("Coupling strength $g$ (nA)")
 ax_e.set_ylabel("Dimensionality of activity")
-ax_e.legend(title="Connectivity rank", loc="upper right", bbox_to_anchor=(1, 1.17),
-            title_fontsize=FONT_TINY, fontsize=FONT_TINY, ncol=4, borderaxespad=0.2, handlelength=1.50,
-            columnspacing=0.8)
-ax_e.text(0.85, 0.81, f"$I_0$ = {I0_RANKS:g} nA", transform=ax_e.transAxes, va="bottom",
-          fontsize=FONT_TINY)
+ax_e.legend(title="Background input", title_fontsize=FONT_TINY, loc="lower center", fontsize=FONT_TINY, bbox_to_anchor=(0.5, -0.02))
 
-# --- d and e share the dimensionality axis
-top_pr = max(ax_d.get_ylim()[1], ax_e.get_ylim()[1])
-ax_d.set_ylim(0, top_pr)
+# the three panels show the same network: its name once above each
+for ax in (ax_c, ax_d, ax_e):
+    ax.text(0.5, 1.02, UNSTRUCTURED, transform=ax.transAxes, ha="center", va="bottom", fontsize=FONT_SMALL)
+
+greys = plt.cm.Greys(np.linspace(0.3, 1.0, len(RANKS)))
+for rank, color in zip(RANKS, greys):
+    _, pr, _ = measures(NETS, f"rank{rank}", GS, I0_RANKS)
+    band(ax_f, GS, pr, color, label=f"$R$ = {rank}")
+_, pr, _ = measures(NETS, CONN, GS, I0_RANKS)
+band(ax_f, GS, pr, blues[-1], ls=":", label=f"unstr.\n($p$ = {CONN[1:]})")
+
+ax_f.set_xlabel("Coupling strength $g$ (nA)")
+ax_f.set_ylabel("Dimensionality of activity")
+ax_f.legend(title="Connectivity rank", bbox_to_anchor=(1, 1.01), loc="upper right", title_fontsize=FONT_TINY, fontsize=FONT_TINY,
+            ncol=3, borderaxespad=0.2, handlelength=1.04, handletextpad=0.3, columnspacing=1.3,
+            labelspacing=0.3)
+ax_f.text(0.5, 1.02, f"structured network, $I_0$ = {I0_RANKS:g} nA", transform=ax_f.transAxes, ha="center",
+          va="bottom", fontsize=FONT_SMALL)
+
+# --- e and f share the dimensionality axis, with room above the curves for the legend of f
+PR_HEADROOM = 1.35
+top_pr = PR_HEADROOM * max(ax_e.get_ylim()[1], ax_f.get_ylim()[1])
 ax_e.set_ylim(0, top_pr)
+ax_f.set_ylim(0, top_pr)
 
 # =============================================================================
 # SAVE

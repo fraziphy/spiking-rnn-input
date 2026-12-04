@@ -80,6 +80,8 @@ def band_of(number):
     return "slow" if number < 50 else "fast"
 
 
+
+
 # %% DATA: everything the figure shows goes into D. Run once
 D = {}
 jobs = {}
@@ -149,6 +151,9 @@ report_missing()
 missing_summary()
 
 
+
+
+
 # %% PLOT: draws from D only; run this block again after every change of the layout
 # =============================================================================
 # FIGURE: 180 mm wide, 144 mm high; all positions below in mm from the top left
@@ -159,7 +164,7 @@ H = 26.0                                        # mm: height of the panels
 ROWS = [11.0, 57.0, 103.0]                      # mm: top of the three rows
 
 
-def g_axis(ax, ylabel="Accuracy $R^2$", title=None, color="k", short=False):
+def g_axis(ax, ylabel="Transformation accuracy $R^2$", title=None, color="k", short=False):
     ax.set_xlabel("$g$ (nA)" if short else "Coupling strength $g$ (nA)")
     if ylabel:
         ax.set_ylabel(ylabel)
@@ -172,6 +177,12 @@ def values(name_of, count, quantity):
     return np.array([D["fits"][name_of(k)][quantity] for k in range(count)])
 
 
+def trace_mm(left, top, number, color, width=9.0, height=3.5):
+    """The signal of one input set as a small trace without frame; position in mm."""
+    ax = axes_mm(fig, left, top, width, height)
+    signal = make_signal(parse_spec(set_spec(number, A_SETS)), "input", t_stim)[:, 0]
+    ax.plot(signal, color=color, lw=0.5)
+    ax.axis("off")
 # =============================================================================
 # PANEL a: ordinary outputs (nothing added)
 # =============================================================================
@@ -182,40 +193,60 @@ ax_a1 = axes_mm(fig, 14, ROWS[0], 28, H)
 for cls, color in CLASSES:
     ax_a1.hist(D["histogram"][cls], bins=np.linspace(-1, 1, 41), color=color, alpha=0.6, label=f"{cls} outputs")
 ax_a1.set_yscale("log")
-ax_a1.set_xlabel("Measured correlation with\nthe slow input")
+ax_a1.set_xlabel("Input-output correlation $r$")
 ax_a1.set_ylabel(f"Outputs (of {N_HISTOGRAM:,})")
-ax_a1.legend(fontsize=FONT_TINY, loc="upper right", handlelength=1.0)
+ax_a1.legend(fontsize=FONT_TINY, loc="upper right", bbox_to_anchor=(1.05, 1.0), handlelength=1.0)
+ax_a1.text(0.5, 1.12, "one slow input, random outputs", transform=ax_a1.transAxes, ha="center",
+           va="bottom", fontsize=FONT_SMALL)
+ax_a1.set_xlabel("Input-output correlation $r$")
 # --- (ii) the slow input, slow and fast outputs of correlation 0; dashed: the input encoded
 ax_a2 = axes_mm(fig, 59, ROWS[0], 28, H)
-ax_a2.plot(G, D["fits"]["encoding", INPUT_SLOW]["mean"], color=GREY, lw=0.8, ls=(0, (3, 2)), label="encoding")
+ax_a2.plot(G, D["fits"]["encoding", INPUT_SLOW]["mean"], color=GREY, lw=0.8, ls=(0, (3, 2)), label="input encoding")
 for cls, color in CLASSES:
     for k in range(len(designed_outputs("ordinary", INPUT_SLOW, 0, cls))):
         ax_a2.plot(G, D["fits"]["ordinary", INPUT_SLOW, cls, 0, k]["mean"], color=color, lw=0.5, alpha=0.8,
-                   label=f"{cls} outputs" if k == 0 else None)
-g_axis(ax_a2, title="Slow input, outputs at $r$ = 0")
-ax_a2.legend(fontsize=FONT_TINY, loc="best", handlelength=1.0)
-# --- (iii) the slow input, slow outputs of increasing correlation
+                   label=f"transf. to {cls} outputs" if k == 0 else None)
+g_axis(ax_a2)
+ax_a2.legend(fontsize=FONT_TINY, loc="upper center", bbox_to_anchor=(0.6, 1.08), handlelength=1.5)
+ax_a2.text(0.5, 1.12, "one slow input, outputs with $r$ = 0", transform=ax_a2.transAxes, ha="center",
+           va="bottom", fontsize=FONT_SMALL)
+# --- (iii) the slow input, slow outputs of increasing correlation: mean over the outputs of a
+# correlation, band from the lowest to the highest output
 ax_a3 = axes_mm(fig, 104, ROWS[0], 28, H)
-for r, shade in zip(R_ORDINARY, shades(plt.cm.Blues, len(R_ORDINARY))):
-    for k in range(len(designed_outputs("ordinary", INPUT_SLOW, r, "slow"))):
-        ax_a3.plot(G, D["fits"]["ordinary", INPUT_SLOW, "slow", r, k]["mean"], color=shade, lw=0.5,
-                   label=f"{r:g}" if k == 0 else None)
-g_axis(ax_a3, title="Slow input, slow outputs")
-legend = ax_a3.legend(title="$r$", fontsize=FONT_TINY, title_fontsize=FONT_TINY, loc="best", handlelength=1.0,
-                      labelspacing=0.1)
-for handle in legend.legend_handles:
-    handle.set_linewidth(1.0)
+for r, shade in zip(R_ORDINARY, plt.cm.viridis(np.linspace(0.0, 0.9, len(R_ORDINARY)))):
+    count = len(designed_outputs("ordinary", INPUT_SLOW, r, "slow"))
+    curves = np.array([D["fits"]["ordinary", INPUT_SLOW, "slow", r, k]["mean"] for k in range(count)])
+    if curves.size and np.isfinite(curves).any():
+        ax_a3.fill_between(G, np.nanmin(curves, axis=0), np.nanmax(curves, axis=0), color=shade, alpha=0.2, lw=0)
+        ax_a3.plot(G, np.nanmean(curves, axis=0), color=shade, lw=1.0, label=f"{r:g}")
+g_axis(ax_a3)
+low, high = ax_a3.get_ylim()
+ax_a3.set_ylim(low, high + 0.22 * (high - low))                     # room on top for the legend
+ax_a3.legend(title="Input-output correlation $r$", fontsize=FONT_TINY, title_fontsize=FONT_TINY, ncol=3,
+             loc="upper center", bbox_to_anchor=(0.5, 1.08), handlelength=1.0, handletextpad=0.3, columnspacing=0.8, borderaxespad=0.1)
+ax_a3.text(0.5, 1.12, "one slow input, slow outputs", transform=ax_a3.transAxes, ha="center",
+           va="bottom", fontsize=FONT_SMALL)
 # --- (iv) maximal accuracy against the measured correlation of every ordinary output
 ax_a4 = axes_mm(fig, 149, ROWS[0], 28, H)
-for number, cls, color, marker, name in ((INPUT_SLOW, "slow", SLOW, "o", "slow input, slow outputs"),
-                                         (INPUT_FAST, "fast", FAST, "s", "fast input, fast outputs")):
-    points = [(D["measured", number, cls, r, k], D["fits"]["ordinary", number, cls, r, k]["r2"])
-              for r in R_ORDINARY for k in range(len(designed_outputs("ordinary", number, r, cls)))]
-    ax_a4.scatter(*zip(*points), s=6, color=color, alpha=0.7, lw=0, marker=marker, label=name)
-ax_a4.set_xlabel("Measured correlation $r$\nof the output with the input")
+A4_SHIFT, A4_WIDTH = 0.19, 0.34                 # blue left and red right of each r; width of a bar
+for (number, cls, color, name), dx in zip(((INPUT_SLOW, "slow", SLOW, "one slow input to slow outputs"),
+                                           (INPUT_FAST, "fast", FAST, "one fast input to fast outputs")),
+                                          (-A4_SHIFT, A4_SHIFT)):
+    for position, r in enumerate(R_ORDINARY):
+        count = len(designed_outputs("ordinary", number, r, cls))
+        v = values(lambda k: ("ordinary", number, cls, r, k), count, "r2")
+        if np.isfinite(v).any():                # bar: the median of the outputs; dots: the outputs
+            ax_a4.bar(position + dx, np.nanmedian(v), width=A4_WIDTH, color=color, alpha=0.35, lw=0,
+                      label=name if position == 0 else None)
+        ax_a4.plot(np.full(count, position + dx), v, "o", ms=1.8, color=color, mew=0)
+ax_a4.set_xticks(range(len(R_ORDINARY)), [f"{r:g}" for r in R_ORDINARY])
+ax_a4.set_xlim(-0.5, len(R_ORDINARY) - 0.5)
+ax_a4.set_xlabel("Input-output correlation $r$")
 ax_a4.set_ylabel("Maximal accuracy $R^2_{max}$")
-ax_a4.legend(fontsize=FONT_TINY, loc="best", handletextpad=0.1)
+ax_a4.legend(fontsize=FONT_TINY, loc="upper left", bbox_to_anchor=(0.0, 1.18), handlelength=1.0, handletextpad=0.4, borderaxespad=0.1)
 
+
+ax_a2.set_ylim(low, high + 0.22 * (high - low))
 # =============================================================================
 # PANEL b: matched outputs of the slow input at three correlations. Dot: one output; bar: median
 # =============================================================================
@@ -231,32 +262,42 @@ for left, x_label, name, quantity, ylabel in ((14, 3, r"$\mathbf{b}$(i)", "r2", 
                 ax.plot([position + dx - 0.11, position + dx + 0.11], [np.nanmedian(v)] * 2, color=color, lw=1.3)
     ax.set_xticks(range(len(R_MATCHED)), [f"{r:g}" for r in R_MATCHED])
     ax.set_xlim(-0.5, len(R_MATCHED) - 0.5)
-    ax.set_xlabel("Correlation $r$ of the outputs\nwith the input")
+    ax.set_xlabel("Input-output correlation $r$")
     ax.set_ylabel(ylabel)
-    ax.set_title("Slow input, matched outputs", fontsize=FONT_SMALL, pad=3)
     if quantity == "r2":
-        for cls, color in CLASSES:
-            ax.plot([], [], "o", ms=3, color=color, label=f"{cls} outputs")
-        ax.legend(fontsize=FONT_TINY, loc="best", handletextpad=0.1)
+        ax.text(0.5, 1.1, "one slow input, outputs with $r$", transform=ax.transAxes, ha="center",
+                   va="bottom", fontsize=FONT_SMALL)
+
+    for cls, color in CLASSES:
+        ax.plot([], [], "o", ms=3, color=color, label=f"{cls} outputs")
+    ax.legend(fontsize=FONT_TINY, loc="best", handletextpad=0.1)
 
 # =============================================================================
-# PANEL c: five slow (circles) and five fast (squares) inputs; one line per input, from the
-# median over its slow outputs to the median over its fast outputs
+# PANEL c: five slow and five fast inputs at the correlation of the main figure. The k-th slow
+# and the k-th fast output of an input differ only in their new frequencies: one dot per pair,
+# fast output minus slow output; one column per input. (i) maximal accuracy, (ii) optimal coupling
 # =============================================================================
-for left, x_label, name, index, ylabel in ((104, 93, r"$\mathbf{c}$(i)", 1, "Maximal accuracy $R^2_{max}$"),
-                                           (149, 138, "(ii)", 0, "Optimal coupling $g^*$ (nA)")):
+for left, x_label, name, quantity, ylabel in (
+        (104, 93, r"$\mathbf{c}$(i)", "r2", "Difference in $R^2_{max}$\n(fast $-$ slow output)"),
+        (149, 138, "(ii)", "g", "Difference in $g^*$ (nA)\n(fast $-$ slow output)")):
     label_mm(fig, x_label, ROWS[1] - 6, name, fontweight="normal")
     ax = axes_mm(fig, left, ROWS[1], 28, H)
-    for numbers, color, marker, label in ((C_SLOW_INPUTS, SLOW, "o", "slow inputs"), (C_FAST_INPUTS, FAST, "s", "fast inputs")):
-        for k, number in enumerate(numbers):
-            ax.plot([0, 1], [D["c"][number, "slow"][index], D["c"][number, "fast"][index]], color=color, lw=0.6,
-                    marker=marker, ms=3, mfc="w", label=label if k == 0 else None)
-    ax.set_xticks([0, 1], ["slow\noutputs", "fast\noutputs"])
-    ax.set_xlim(-0.4, 1.4)
+    ax.axhline(0, color=GREY, lw=0.6, ls="--", zorder=1)
+    x, centres = 0.0, []
+    for numbers, color in ((C_SLOW_INPUTS, SLOW), (C_FAST_INPUTS, FAST)):
+        centres.append(x + (len(numbers) - 1) / 2)
+        for number in numbers:
+            difference = (values(lambda k: ("matched", number, R_MAIN, "fast", k), N_C, quantity)
+                          - values(lambda k: ("matched", number, R_MAIN, "slow", k), N_C, quantity))
+            ax.plot(np.full(N_C, x), difference, "o", ms=1.8, color=color, alpha=0.7, mew=0, zorder=2)
+            x += 1
+        x += 0.8                                # a gap between the slow and the fast inputs
+    ax.set_xticks(centres, ["Slow inputs", "Fast inputs"])
+    ax.tick_params(axis="x", length=0)
     ax.set_ylabel(ylabel)
-    ax.set_title(f"Matched outputs, $r$ = {R_MAIN:g}", fontsize=FONT_SMALL, pad=3)
-    if index == 1:
-        ax.legend(fontsize=FONT_TINY, loc="best", handlelength=1.5)
+    if quantity == "r2":
+        ax.text(0.5, 1.12, f"input-output correlation $r$ = {R_MAIN:g}", transform=ax.transAxes, ha="center",
+                va="bottom", fontsize=FONT_SMALL)
 
 # =============================================================================
 # PANEL d: sparsity and rank
@@ -269,17 +310,29 @@ STYLES_P = ["-", (0, (4, 1.5)), (0, (2, 1.5)), (0, (1, 1))]
 for conn, ls in zip(SPARSITIES, STYLES_P):
     for number, color in ((INPUT_SLOW, SLOW), (INPUT_FAST, FAST)):
         ax_d1.plot(G, D["fits"]["conn encoding", conn, number]["mean"], color=color, lw=0.8, ls=ls)
-    ax_d1.plot([], [], color="k", lw=0.8, ls=ls, label=f"{float(conn[1:]):g}")
-g_axis(ax_d1, "Encoding accuracy $R^2$", "Sparsity", short=True)
-ax_d1.legend(title="$p$", fontsize=FONT_TINY, title_fontsize=FONT_TINY, loc="best", handlelength=2.0, labelspacing=0.1)
+    ax_d1.plot([], [], color="k", lw=0.8, ls=ls, label=f"$p$ = {float(conn[1:]):g}")
+g_axis(ax_d1, "Encoding accuracy $R^2$", short=True)
+ax_d1.legend(title="Connection probability", fontsize=FONT_TINY, title_fontsize=FONT_TINY, loc="best", handlelength=2.0, labelspacing=0.1)
+
+# d(i): the slow and the fast input
+trace_mm(15.0, ROWS[2] - 1.7, INPUT_SLOW, SLOW)
+trace_mm(25.5, ROWS[2] - 1.7, INPUT_FAST, FAST)
 # --- (ii) rank: encoding of the slow input for six ranks; black: the unstructured network
 ax_d2 = axes_mm(fig, 47, ROWS[2], 22, H)
 for R, shade in zip(RANKS, shades(plt.cm.YlGn, len(RANKS))):
-    ax_d2.plot(G, D["fits"]["conn encoding", f"rank{R}", INPUT_SLOW]["mean"], color=shade, lw=0.9, label=str(R))
+    ax_d2.plot(G, D["fits"]["conn encoding", f"rank{R}", INPUT_SLOW]["mean"], color=shade, lw=0.9, label="$R$" + " = " + str(R))
 ax_d2.plot(G, D["fits"]["conn encoding", UNSTRUCTURED, INPUT_SLOW]["mean"], color="k", lw=1.0, label="unstr.")
-g_axis(ax_d2, None, "Rank, slow input", short=True)
-ax_d2.legend(title="$R$", fontsize=FONT_TINY, title_fontsize=FONT_TINY, loc="best", handlelength=1.0, labelspacing=0.1,
+g_axis(ax_d2, "Encoding accuracy $R^2$", short=True)
+ax_d2.legend(title="Connectivity rank", fontsize=FONT_TINY, title_fontsize=FONT_TINY, loc="best", handlelength=1.0, labelspacing=0.1,
              ncol=2, columnspacing=0.6)
+
+# d(ii): the slow input
+trace_mm(48.0, ROWS[2] - 1.7, INPUT_SLOW, SLOW)
+
+low, high = min(ax_d1.get_ylim()[0], ax_d2.get_ylim()[0]), max(ax_d1.get_ylim()[1], ax_d2.get_ylim()[1])
+high = 0.9
+ax_d1.set_ylim(low, high)
+ax_d2.set_ylim(low, high)
 
 X_RANK, X_P = np.arange(len(RANKS)), len(RANKS) + 1 + np.arange(len(SPARSITIES))
 
@@ -288,15 +341,14 @@ def connectivity_axis(ax, ylabel, title):
     ax.axvspan(X_P[0] - 0.5, X_P[-1] + 0.5, color="0.93", lw=0, zorder=0)
     ax.set_xlim(-0.5, X_P[-1] + 0.5)                                # the columns only; the y axis is free
     ax.set_xticks([*X_RANK, *X_P], [str(R) for R in RANKS] + [f"{float(p[1:]):g}" for p in SPARSITIES])
-    ax.tick_params(axis="x", labelsize=FONT_TINY)
     ax.set_ylabel(ylabel)
-    ax.text(X_RANK.mean(), -0.27, "Rank $R$", transform=ax.get_xaxis_transform(), ha="center", fontsize=FONT)
-    ax.text(X_P.mean(), -0.27, "Sparsity $p$", transform=ax.get_xaxis_transform(), ha="center", fontsize=FONT)
+    ax.text(X_RANK.mean(), -0.24, "Rank $R$", transform=ax.get_xaxis_transform(), ha="center", fontsize=FONT)
+    ax.text(X_P.mean(), -0.24, "Sparsity $p$", transform=ax.get_xaxis_transform(), ha="center", fontsize=FONT)
     ax.set_title(title, fontsize=FONT_SMALL, pad=3)
 
 
 # --- (iii) the fast input transformed: maximal accuracy, one line and marker per output
-ax_d3 = axes_mm(fig, 83, ROWS[2], 42, H - 4)
+ax_d3 = axes_mm(fig, 83, ROWS[2], 42, H)
 for cls, color in CLASSES:
     for k, marker in zip(range(N_E_OUTPUTS), E_MARKERS):
         v = np.array([D["fits"]["conn matched", conn, INPUT_FAST, cls, k]["r2"] for conn in E_CONNS])
@@ -305,10 +357,10 @@ for cls, color in CLASSES:
         ax_d3.plot(X_P, v[len(RANKS):], **style)
         ax_d3.plot([X_RANK[-1], X_P[0]], v[len(RANKS) - 1:len(RANKS) + 1], color=color, lw=0.5, ls=(0, (1, 1.5)), zorder=1)
     ax_d3.plot([], [], color=color, lw=1.0, label=f"{cls} outputs")
-connectivity_axis(ax_d3, "Maximal transformation $R^2_{max}$", "Fast input transformed")
+connectivity_axis(ax_d3, "Maximal transformation $R^2_{max}$", None)
 ax_d3.legend(fontsize=FONT_TINY, loc="best", handlelength=1.5)
 # --- (iv) optimal coupling of the transformations: median and range over the outputs
-ax_d4 = axes_mm(fig, 138, ROWS[2], 40, H - 4)
+ax_d4 = axes_mm(fig, 138, ROWS[2], 40, H)
 for number, marker, ls, name in ((INPUT_SLOW, "o", "-", "slow input"), (INPUT_FAST, "s", DASHED, "fast input")):
     for (cls, color), dx in zip(CLASSES, (-0.1, 0.1)):
         v = np.array([[D["fits"]["conn matched", conn, number, cls, k]["g"] for conn in E_CONNS] for k in range(N_E_OUTPUTS)])
@@ -320,8 +372,13 @@ for number, marker, ls, name in ((INPUT_SLOW, "o", "-", "slow input"), (INPUT_FA
             ax_d4.errorbar(x + dx, median[part], yerr=[median[part] - low[part], high[part] - median[part]], color=color,
                            ls=ls, marker=marker, ms=2.4, mfc="w", lw=0.8, elinewidth=0.5,
                            label=f"{name} to {cls} outputs" if x is X_RANK else None)
-connectivity_axis(ax_d4, "Optimal coupling $g^*$ (nA)", "Transformation")
+connectivity_axis(ax_d4, "Optimal coupling $g^*$ (nA)", None)
 ax_d4.legend(fontsize=FONT_TINY, loc="best", handlelength=2.4, labelspacing=0.1)
+
+ax_d3.text(0.5, 1.12, "fast input transformed", transform=ax_d3.transAxes, ha="center",
+        va="bottom", fontsize=FONT_SMALL)
+ax_d4.text(0.5, 1.12, "input transformation", transform=ax_d4.transAxes, ha="center",
+        va="bottom", fontsize=FONT_SMALL)
 
 save(fig, "supp_figure_4")
 plt.show()

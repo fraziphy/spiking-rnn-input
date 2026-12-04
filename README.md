@@ -303,17 +303,17 @@ a sum of sinusoids and of each of its components.
 python plots/plot_spontaneous.py
 ```
 
-| Script | Figure | Reads the data of |
+| Script | Saves | Reads the data of |
 |---|---|---|
-| `plot_spontaneous.py` | Figure 1, spontaneous activity | `run_spontaneous_activity.sh` |
-| `plot_spontaneous_supp.py` | its supplementary figure | `run_spontaneous_activity.sh` |
-| `plot_frequency_response_profile.py` | Figure 2, frequency response | `run_frequency_response_profile.sh` |
-| `plot_frequency_response_profile_supp.py` | its supplementary figure | `run_frequency_response_profile.sh` |
-| `plot_input_timescales.py` | Figure 3, input timescales | `run_input_timescales.sh`, phase 1 |
-| `plot_input_timescales_supp_encoding.py` | supplementary figure: encoding | `run_input_timescales.sh`; component analysis of `run_frequency_response_profile.sh` |
-| `plot_input_timescales_supp_transformation.py` | supplementary figure: transformation, sparsity and rank | `run_input_timescales.sh` |
-| `plot_input_dimensionality.py` | Figure 4, input dimensionality | `run_input_dimensionality.sh` |
-| `plot_input_dimensionality_supp.py` | its supplementary figure | `run_input_dimensionality.sh` |
+| `plot_spontaneous.py` | `main_figure_1` | `run_spontaneous_activity.sh` |
+| `plot_spontaneous_supp.py` | `supp_figure_1` | `run_spontaneous_activity.sh` |
+| `plot_frequency_response_profile.py` | `main_figure_2` | `run_frequency_response_profile.sh`, phase 1 |
+| `plot_frequency_response_profile_supp.py` | `supp_figure_2` | `run_frequency_response_profile.sh` |
+| `plot_input_timescales.py` | `main_figure_3` | `run_input_timescales.sh`, blocks 1.1 to 1.3 |
+| `plot_input_timescales_supp_encoding.py` | `supp_figure_3` | `run_input_timescales.sh`; component analysis of `run_frequency_response_profile.sh` |
+| `plot_input_timescales_supp_transformation.py` | `supp_figure_4` | `run_input_timescales.sh` |
+| `plot_input_dimensionality.py` | `main_figure_4` | `run_input_dimensionality.sh` |
+| `plot_input_dimensionality_supp.py` | `supp_figure_5` | `run_input_dimensionality.sh` |
 
 Each script can be run from anywhere and saves a PDF and an SVG in `figures/`;
 the file name is the argument of `save(...)` in its last lines.
@@ -342,9 +342,10 @@ the file name is the argument of `save(...)` in its last lines.
   read spikes do so with `N_WORKERS` processes, set at their top
   (`read_curves`, `fit_curves`, `readout_example`, `measure_inputs` in
   `common.py`); the results are the same as with one process.
-- Optimal coupling. From Figure 3c onwards, the optimal coupling and the
-  maximal accuracy of a curve come from the double-exponential fit of the
-  accuracy averaged across networks (`fit_double_exponential`).
+- Optimal coupling. In Figure 3 and its supplements, the optimal coupling and
+  the maximal accuracy of a curve come from the double-exponential fit of the
+  accuracy averaged across networks (`fit_double_exponential`). Sparsity
+  (block 1.4 of the sweep) is shown in Supplementary Figure 4 only.
 - Blocks. The newer scripts are divided by `# %%` lines into SETTINGS, DATA
   (reads `data/` once into the dictionary `D`) and PLOT (draws from `D` only).
   As a script they run top to bottom; in Jupyter the DATA cell is run once and
@@ -364,9 +365,10 @@ the file name is the argument of `save(...)` in its last lines.
     measures from them (`measure_inputs`), in `N_WORKERS` processes;
   - `plot_input_timescales.py` trains the readouts of the examples of its
     panel a from the kept spikes (`READ_EXAMPLES = False` skips it);
-  - `plot_input_timescales_supp_encoding.py` simulates the trials of its
-    example again from the saved transient states, because the component
-    analysis deletes its spikes (`READ_EXAMPLE = False` skips it).
+  - `plot_input_timescales_supp_encoding.py` simulates the trials of the
+    example of its panel c(i) from the saved transient states, because the
+    component analysis deletes its spikes; `data/transient` must be on the
+    machine that plots (`READ_EXAMPLE = False` skips it).
 
 ## Method notes
 

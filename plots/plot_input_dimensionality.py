@@ -210,6 +210,7 @@ D["have_spikes"] = "rate" in D
 report_missing()
 
 
+
 # %% PLOT: draws from D only; run this block again after every change of the layout
 # =============================================================================
 # FIGURE: 180 mm wide, 120 mm high; all positions below in mm from the top left
@@ -335,9 +336,9 @@ text_mm(fig, 130.5, 38.5, "Input encoding", ha="center", fontsize=FONT)
 # the block
 # =============================================================================
 BLOCK_X = [16.0, 63.0]                          # mm, left edge of the two columns of the block
-BLOCK_Y = [54.0, 92.0]                          # mm, top of its two rows
+BLOCK_Y = [57.0, 98.0]                          # mm, top of its two rows
 BLOCK_WIDTH = 30.0
-BLOCK_HEIGHTS = [26.0, 16.0]                    # mm: the results (c) are higher than d and e
+BLOCK_HEIGHTS = [23.0, 13.0]                    # mm: the results (c) are higher than d and e
 F_X = 110.0                                     # mm, left edge of panel f
 F_SIDE = BLOCK_Y[1] + BLOCK_HEIGHTS[1] - BLOCK_Y[0]     # mm, width and height of panel f: 54
 X_DIM = "Input dimensionality"
@@ -345,8 +346,8 @@ X_DIM = "Input dimensionality"
 # =============================================================================
 # PANEL c: (i) encoding and (ii) transformation accuracy against input dimensionality
 # =============================================================================
-label_mm(fig, 3, 50, r"$\mathbf{c}$(i)", fontweight="normal")
-label_mm(fig, 50, 50, "(ii)", fontweight="normal")
+label_mm(fig, 3, BLOCK_Y[0] - 7, r"$\mathbf{c}$(i)", fontweight="normal")
+label_mm(fig, 50, BLOCK_Y[0] - 7, "(ii)", fontweight="normal")
 ax_c1 = axes_mm(fig, BLOCK_X[0], BLOCK_Y[0], BLOCK_WIDTH, BLOCK_HEIGHTS[0])
 ax_c2 = axes_mm(fig, BLOCK_X[1], BLOCK_Y[0], BLOCK_WIDTH, BLOCK_HEIGHTS[0])
 
@@ -358,15 +359,19 @@ for ax, name in ((ax_c1, "encoding"), (ax_c2, "transformation")):
         ax.plot(x_fit, fit.intercept + fit.slope * x_fit, color="k", lw=1.2)
         ax.text(0.98, 0.97, f"$r$ = {fit.rvalue:.2f}", transform=ax.transAxes, ha="right", va="top",
                 fontsize=FONT_SMALL)
-ax_c1.set_ylabel("Encoding\naccuracy $R^2$")
-ax_c2.set_ylabel("Transformation\naccuracy $R^2$")
+ax_c1.set_ylabel("Encoding accuracy $R^2$")
+ax_c2.set_ylabel("Transformation accuracy $R^2$")
+
+
+ax_c1.text(0.5, 1.12, f"$I_0$ = 1.8 nA, $g$ = 1 nA", transform=ax_c1.transAxes, ha="center",
+          va="bottom", fontsize=FONT_SMALL)
 
 # =============================================================================
 # PANEL d (under c(i)): feature-selective neurons, representation of the received feature and of
 # the non-received features. PANEL e (under c(ii)): dimensionality of the response
 # =============================================================================
-label_mm(fig, 3, 88, "d")
-label_mm(fig, 50, 88, "e")
+label_mm(fig, 3, BLOCK_Y[1] - 7, "d")
+label_mm(fig, 50, BLOCK_Y[1] - 7, "e")
 ax_d = axes_mm(fig, BLOCK_X[0], BLOCK_Y[1], BLOCK_WIDTH, BLOCK_HEIGHTS[1])
 ax_e = axes_mm(fig, BLOCK_X[1], BLOCK_Y[1], BLOCK_WIDTH, BLOCK_HEIGHTS[1])
 
@@ -383,8 +388,8 @@ handles = [Line2D([], [], marker="o", ls="", color=color, ms=3, mew=0)
            for color in (COLOR_RECEIVED, COLOR_OTHER)]
 ax_d.legend(handles, ["received feature", "non-received features"], loc="upper right",
             fontsize=FONT_TINY, borderaxespad=0, handletextpad=0.2, labelspacing=0.2)
-ax_d.text(0.02, 0.03, "feature-selective neurons", transform=ax_d.transAxes, ha="left", va="bottom",
-          fontsize=FONT_TINY)
+ax_d.text(0.5, 1.12, "feature-selective neurons", transform=ax_d.transAxes, ha="center", va="bottom",
+          fontsize=FONT_SMALL)
 ax_d.set_ylabel("Feature\nrepresentation $\\rho$")
 ax_e.set_ylabel("Dimensionality\nof response")
 for top, bottom in ((ax_c1, ax_d), (ax_c2, ax_e)):      # every panel has its own x axis and label
@@ -398,28 +403,43 @@ fig.align_ylabels([ax_c2, ax_e])
 # PANEL f: the trade-off, transformation against encoding accuracy, on square axes; its colour
 # bar is the only one of the figure
 # =============================================================================
-label_mm(fig, 97, 50, "f")
+label_mm(fig, 99, BLOCK_Y[0] - 7, "f")
 ax_f = axes_mm(fig, F_X, BLOCK_Y[0], F_SIDE, F_SIDE)
 ax_f_bar = axes_mm(fig, F_X + F_SIDE + 2, BLOCK_Y[0], 3, F_SIDE)
 
-ax_f.scatter(D["encoding"], D["transformation"], c=D["dimensionality"], cmap=CMAP_DIM,
-             norm=NORM_DIM, s=5, alpha=0.4, lw=0)
+# --- every input in grey; on top, the inputs grouped in bins of dimensionality: the mean of each
+# bin, coloured by its dimensionality, with the standard deviation of its inputs, joined from low to high
+ax_f.scatter(D["encoding"], D["transformation"], color="0.75", s=5, alpha=0.35, lw=0)
+F_BIN = 0.5                                     # width of a bin of input dimensionality
+edges = np.arange(1.5, K + 1e-9, F_BIN)
+ok = np.isfinite(D["encoding"]) & np.isfinite(D["transformation"])
+bins = []                                       # (dimensionality, mean x, mean y, s.d. x, s.d. y)
+for low, high in zip(edges[:-1], edges[1:]):
+    inside = ok & (D["dimensionality"] >= low) & (D["dimensionality"] < high + (1e-9 if high >= K else 0))
+    if inside.sum() >= 3:
+        bins.append(((low + high) / 2, D["encoding"][inside].mean(), D["transformation"][inside].mean(),
+                     D["encoding"][inside].std(), D["transformation"][inside].std()))
+        print(f"panel f: dimensionality {low:g} to {high:g}: n = {inside.sum()} inputs, encoding "
+              f"{bins[-1][1]:.3f} +- {bins[-1][3]:.3f}, transformation {bins[-1][2]:.3f} +- {bins[-1][4]:.3f}")
+if bins:
+    ax_f.plot([b[1] for b in bins], [b[2] for b in bins], color="k", lw=0.8, zorder=3)
+    for dimensionality, x, y, sx, sy in bins:
+        color = CMAP_DIM(NORM_DIM(dimensionality))
+        ax_f.errorbar(x, y, xerr=sx, yerr=sy, color=color, lw=0.9, zorder=4)
+        ax_f.plot(x, y, "o", ms=5, mfc=color, mec="k", mew=0.6, zorder=5)
 
-# --- the coloured line: for each dimensionality, the point predicted by the two regressions of c
-fit_encoding, fit_transformation = D["fit_encoding"], D["fit_transformation"]
-if fit_encoding is not None and fit_transformation is not None:
-    dims = np.linspace(np.nanmin(D["dimensionality"]), np.nanmax(D["dimensionality"]), 100)
-    x_line = fit_encoding.intercept + fit_encoding.slope * dims
-    y_line = fit_transformation.intercept + fit_transformation.slope * dims
-    ax_f.plot(x_line, y_line, color="k", lw=3.8, solid_capstyle="butt", zorder=3)       # black edge
-    points = np.column_stack([x_line, y_line])
-    ax_f.add_collection(LineCollection(np.stack([points[:-1], points[1:]], axis=1), array=dims[:-1],
-                                       cmap=CMAP_DIM, norm=NORM_DIM, lw=2.6, capstyle="butt",
-                                       zorder=4))
-
+ax_f.legend(handles=[Line2D([], [], marker="o", ls="", color="0.75", ms=3, mew=0, label="one input"),
+                     Line2D([], [], marker="o", ls="-", color="k", lw=0.8, ms=5, mfc=CMAP_DIM(NORM_DIM(3.25)),
+                            mec="k", mew=0.6, label="mean ± s.d. of both\naccuracies across inputs\nof similar dimensionality")],
+            loc="upper right", fontsize=FONT_TINY, borderaxespad=0.3, handletextpad=0.4, labelspacing=0.8)
 ax_f.set_xlabel("Encoding accuracy $R^2$")
 ax_f.set_ylabel("Transformation accuracy $R^2$")
-bar_f = fig.colorbar(plt.cm.ScalarMappable(NORM_DIM, CMAP_DIM), cax=ax_f_bar, ticks=DS)
+from matplotlib.colors import BoundaryNorm, ListedColormap
+bin_colors = ListedColormap([CMAP_DIM(NORM_DIM((low + high) / 2)) for low, high in zip(edges[:-1], edges[1:])])
+bar_f = fig.colorbar(plt.cm.ScalarMappable(BoundaryNorm(edges, bin_colors.N), bin_colors), cax=ax_f_bar,
+                     ticks=edges)
+bar_f.set_ticklabels([f"{edge:g}" for edge in edges])
+
 bar_f.set_label(X_DIM, fontsize=FONT)
 bar_f.ax.tick_params(labelsize=FONT_SMALL, length=1.5)
 bar_f.outline.set_linewidth(0.5)

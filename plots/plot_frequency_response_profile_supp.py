@@ -371,7 +371,7 @@ ax_a2.set_yticks([GS.index(g) for g in G_TICKS], [f"{g:g}" for g in G_TICKS])
 ax_a2.set_xlabel("Target frequency $f$ (Hz)")
 ax_a2.set_ylabel("Coupling strength $g$ (nA)")
 ax_a2.text(0.5, 1.02, f"without sinusoidal input, $I_0$ = {I0:g} nA", transform=ax_a2.transAxes,
-           ha="center", va="bottom", fontsize=FONT_TINY)
+           ha="center", va="bottom", fontsize=FONT_SMALL)
 bar_a2 = fig.colorbar(image, cax=ax_a2_bar, ticks=[0, 0.01, 0.02])
 bar_a2.set_label(Y_R2, fontsize=FONT_SMALL, labelpad=1)
 bar_a2.ax.tick_params(labelsize=FONT_TINY, length=1.5)
@@ -415,7 +415,7 @@ ax_a3.legend(title="Sinusoidal\nfrequency " "$f$", loc="center left", bbox_to_an
              title_fontsize=FONT_TINY, borderaxespad=0, handlelength=1.2, labelspacing=0.3)
 
 ax_a3.text(0.5, 1.18, f"$g$ = {G_POLAR:g} nA, $I_0$ = {I0:g} nA", transform=ax_a3.transAxes,
-           ha="center", va="bottom", fontsize=FONT_TINY)
+           ha="center", va="bottom", fontsize=FONT_SMALL)
 
 # =============================================================================
 # PANEL a(iiii): profiles for different input phases and couplings
@@ -456,7 +456,7 @@ ax_b1.set_ylabel(Y_R2)
 ax_b1.legend(title="Input amplitude $h$", loc="upper right", fontsize=FONT_TINY,
             title_fontsize=FONT_TINY, borderaxespad=0.2, handlelength=1.5)
 ax_b1.text(0.5, 1.02, f"$g$ = {G_AMPLITUDES:g} nA, $I_0$ = {I0:g} nA", transform=ax_b1.transAxes, ha="center",
-          va="bottom", fontsize=FONT_TINY)
+          va="bottom", fontsize=FONT_SMALL)
 
 # =============================================================================
 # PANEL b(ii): constant current, one panel per coupling
@@ -475,7 +475,7 @@ ax_b2.set_xlabel(X_FREQ)
 ax_b2.set_ylabel(Y_R2)
 ax_b2.legend(title="Background input", loc="upper right", fontsize=FONT_TINY, title_fontsize=FONT_TINY, ncol=2, borderaxespad=0.2, handlelength=1.5)
 ax_b2.text(0.5, 1.02, f"$g$ = {G_I0_FIRST:g} nA, $h$ = {A:g} nA", transform=ax_b2.transAxes, ha="center",
-           va="bottom", fontsize=FONT_TINY)
+           va="bottom", fontsize=FONT_SMALL)
 
 # --- (iii): two couplings, one line style each
 for g, ls in zip(GS_I0_SECOND, STYLES):
@@ -490,7 +490,7 @@ style_legend(ax_b3, [f"$g$ = {g:g} nA" for g in GS_I0_SECOND], title="Coupling s
 ax_b3.legend(title="Background input", loc="upper right", bbox_to_anchor=(1.1, 0.58), fontsize=FONT_TINY, title_fontsize=FONT_TINY, borderaxespad=0.2,
              handlelength=1.5)
 ax_b3.text(0.5, 1.02, f"$h$ = {A:g} nA", transform=ax_b3.transAxes, ha="center",
-           va="bottom", fontsize=FONT_TINY)
+           va="bottom", fontsize=FONT_SMALL)
 
 # =============================================================================
 # PANEL c: connection probability (colours) and coupling (line styles)
@@ -510,7 +510,7 @@ style_legend(ax_c, [f"$g$ = {g:g} nA" for g in GS_P], title="Coupling strength",
 ax_c.legend(ncol=2, title="Connection probability", title_fontsize=FONT_TINY, loc="upper right", bbox_to_anchor=(0.97, 1.02), fontsize=FONT_TINY,
             borderaxespad=0.2, handlelength=1.2, columnspacing=0.8)
 ax_c.text(0.5, 1.02, f"$h$ = {A:g} nA, $I_{{0}}$ = {I0:g} nA", transform=ax_c.transAxes, ha="center",
-           va="bottom", fontsize=FONT_TINY)
+           va="bottom", fontsize=FONT_SMALL)
 
 # =============================================================================
 # PANEL d: the resonance index, from example profiles
@@ -551,7 +551,7 @@ ax_d1.legend([Line2D([], [], color=COLOR_RESONANT, lw=0.8), fit_line,
              [f"$R^2(f)$", "fit $F(f)$", "residual"],
              loc="upper right", fontsize=FONT_TINY, borderaxespad=0.2, handlelength=1.8)
 ax_d1.text(0.5, 1.02, f"$h$ = {A:g} nA, $I_{{0}}$ = {I0:g} nA", transform=ax_d1.transAxes, ha="center",
-           va="bottom", fontsize=FONT_TINY)
+           va="bottom", fontsize=FONT_SMALL)
 ax_d1.text(0.38, 0.8, f"$g$ = {G_RESONANT:g} nA", transform=ax_d1.transAxes,
            ha="center", va="bottom", fontsize=FONT_TINY)
 
@@ -610,7 +610,7 @@ style_legend(ax_e, [f"{amplitude:g} nA" for amplitude in AMPLITUDES_INDEX], titl
 ax_e.legend(title="Connectivity rank", loc="upper right", bbox_to_anchor=(1.05, 0.9), ncol=1, fontsize=FONT_TINY, title_fontsize=FONT_TINY, borderaxespad=0.2,
             handlelength=1.5)
 ax_e.text(0.5, 1.02, f"$I_{{0}}$ = {I0:g} nA", transform=ax_e.transAxes, ha="center",
-           va="bottom", fontsize=FONT_TINY)
+           va="bottom", fontsize=FONT_SMALL)
 
 # =============================================================================
 # SAVE
