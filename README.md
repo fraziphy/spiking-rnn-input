@@ -396,3 +396,11 @@ the file name is the argument of `save(...)` in its last lines.
 | `simulate_evoked.py` | 7 s (60 s with `--save_pr`) | 0.2 GB | 2–3 MB |
 | `decode.py` | 15–18 s | 1.2 GB | small |
 | `decode_outputs.py` | about the time of one `decode.py` call, for all outputs | about the same | one small file per output |
+
+## Use of AI tools
+
+The research questions, the model, the design of the simulations and analyses,
+and the interpretation of the results are the authors' own. A large language
+model (Claude, Anthropic) was used as a programming aid to make the simulation
+and decoding code faster and to assist in writing the plotting scripts. The authors
+checked the code and its outputs and take full responsibility for them.
