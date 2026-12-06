@@ -331,57 +331,14 @@ report_missing()
 # =============================================================================
 fig = figure("double", 142, layout="none")
 
+# NOTE: the panels were reordered; the names of the axes still follow the old order:
+# ax_a3 is panel a(i), ax_a4 is a(ii), ax_a1 is a(iii), ax_a2 is a(iv).
+
 # =============================================================================
-# PANEL a(i): profiles with and without the input
+# PANEL a(i): R^2 against the phase of the input (polar)
 # =============================================================================
 label_mm(fig, LETTERS[0], ROWS[0] - 6, r"$\mathbf{a}$(i)", fontweight="normal")
-ax_a1 = axes_mm(fig, COLUMNS[0], ROWS[0], WIDTH, HEIGHT)
-
-for g, color in zip(GS_CONTROL, (COLOR_RESONANT, COLOR_SMOOTH)):
-    ax_a1.plot(FREQS, D["a1_input"][g], color=color, lw=0.8, ls="--")
-    ax_a1.plot(FREQS, D["a1_control"][g], color=color, lw=0.8, label=f"$g$ = {g:g} nA")
-
-ax_a1.set_xlim(0, FREQS[-1])
-ax_a1.set_xlabel(X_FREQ)
-ax_a1.set_ylabel(Y_R2)
-style_legend(ax_a1, ["without sinusoidal input", "with sinusoidal input"], loc="upper right", bbox_to_anchor=(0.8, 1.1),
-             handlelength=1.5)
-ax_a1.legend(title="Coupling strength", title_fontsize=FONT_TINY, loc="upper right", bbox_to_anchor=(1.1, 0.83), handlelength=1.5,
-             fontsize=FONT_TINY, borderaxespad=0.2)
-ax_a1.text(0.38, 0.8, f"$I_0$ = {I0:g} nA", transform=ax_a1.transAxes,
-           ha="center", va="bottom", fontsize=FONT_TINY)
-
-# =============================================================================
-# PANEL a(ii): heatmap of the R^2 without input (negative values shown as zero)
-# =============================================================================
-label_mm(fig, LETTERS[1], ROWS[0] - 6, "(ii)", fontweight="normal")
-NARROWER = 4.0                                  # mm taken off the right side of panel a(ii)
-ax_a2 = axes_mm(fig, COLUMNS[1], ROWS[0], WIDTH - 5 - NARROWER, HEIGHT)
-ax_a2_bar = axes_mm(fig, COLUMNS[1] + WIDTH - 4 - NARROWER, ROWS[0], 1.5, HEIGHT)
-
-r2_control = np.clip(D["a2_control"], 0, None)                  # negative R^2 -> 0; NaN stays NaN
-half = (FREQS[1] - FREQS[0]) / 2
-image = ax_a2.imshow(r2_control, origin="lower", aspect="auto", cmap="Reds", vmin=0, vmax=0.02,
-                     interpolation="nearest",
-                     extent=[FREQS[0] - half, FREQS[-1] + half, -0.5, len(GS) - 0.5])
-
-for spine in ax_a2.spines.values():
-    spine.set_visible(True)
-ax_a2.set_yticks([GS.index(g) for g in G_TICKS], [f"{g:g}" for g in G_TICKS])
-ax_a2.set_xlabel("Target frequency $f$ (Hz)")
-ax_a2.set_ylabel("Coupling strength $g$ (nA)")
-ax_a2.text(0.5, 1.02, f"without sinusoidal input, $I_0$ = {I0:g} nA", transform=ax_a2.transAxes,
-           ha="center", va="bottom", fontsize=FONT_SMALL)
-bar_a2 = fig.colorbar(image, cax=ax_a2_bar, ticks=[0, 0.01, 0.02])
-bar_a2.set_label(Y_R2, fontsize=FONT_SMALL, labelpad=1)
-bar_a2.ax.tick_params(labelsize=FONT_TINY, length=1.5)
-bar_a2.outline.set_linewidth(0.5)
-
-# =============================================================================
-# PANEL a(iii): R^2 against the phase of the input (polar)
-# =============================================================================
-label_mm(fig, LETTERS[2], ROWS[0] - 6, "(iii)", fontweight="normal")
-ax_a3 = axes_mm(fig, COLUMNS[2] - 1, ROWS[0] + 2, 24, 24, projection="polar")
+ax_a3 = axes_mm(fig, COLUMNS[0] - 1, ROWS[0] + 2, 24, 24, projection="polar")
 
 angles = np.pi * np.array(PHASES_POLAR + PHASES_POLAR[:1])      # closed curves
 for f, color in zip(FREQS_POLAR, COLORS_FREQ):
@@ -400,7 +357,7 @@ ax_a3.text(np.pi * 0.75, r_arrow + 0.15, "Sinusoidal\nphase", rotation=45, ha="c
 ax_a3.set_yticks([0.5, 1.0], ["", ""])                          # rings only, no numbers inside
 
 # --- the radius as a small ruler under the right half of the circle: centre (0) to edge (1)
-ax_a3_scale = axes_mm(fig, COLUMNS[2] - 1 + 12, ROWS[0] + 2 + 24 + 4.5, 12, 0.1)
+ax_a3_scale = axes_mm(fig, COLUMNS[0] - 1 + 12, ROWS[0] + 2 + 24 + 4.5, 12, 0.1)
 ax_a3_scale.set_xlim(0, 1)
 ax_a3_scale.set_xticks([0, 0.5, 1], ["0", "0.5", "1"], fontsize=FONT_TINY)
 ax_a3_scale.set_yticks([])
@@ -418,10 +375,10 @@ ax_a3.text(0.5, 1.18, f"$g$ = {G_POLAR:g} nA, $I_0$ = {I0:g} nA", transform=ax_a
            ha="center", va="bottom", fontsize=FONT_SMALL)
 
 # =============================================================================
-# PANEL a(iiii): profiles for different input phases and couplings
+# PANEL a(ii): profiles for different input phases and couplings
 # =============================================================================
-label_mm(fig, LETTERS[3], ROWS[0] - 6, "(iii)", fontweight="normal")
-ax_a4 = axes_mm(fig, COLUMNS[3], ROWS[0], WIDTH, HEIGHT)
+label_mm(fig, LETTERS[1], ROWS[0] - 6, "(ii)", fontweight="normal")
+ax_a4 = axes_mm(fig, COLUMNS[1], ROWS[0], WIDTH, HEIGHT)
 
 for g, ls in zip(GS_PHASE, STYLES):
     for phase, color in zip(PHASES, COLORS_PHASE):
@@ -438,6 +395,52 @@ ax_a4.legend(title="Sinusoidal phase", ncol=4, loc="upper right", bbox_to_anchor
              columnspacing=0.8)
 ax_a4.text(0.27, 0.87, f"$I_0$ = {I0:g} nA", transform=ax_a4.transAxes,
            ha="center", va="bottom", fontsize=FONT_TINY)
+
+# =============================================================================
+# PANEL a(iii): profiles with and without the input
+# =============================================================================
+label_mm(fig, LETTERS[2], ROWS[0] - 6, "(iii)", fontweight="normal")
+ax_a1 = axes_mm(fig, COLUMNS[2], ROWS[0], WIDTH, HEIGHT)
+
+for g, color in zip(GS_CONTROL, (COLOR_RESONANT, COLOR_SMOOTH)):
+    ax_a1.plot(FREQS, D["a1_input"][g], color=color, lw=0.8, ls="--")
+    ax_a1.plot(FREQS, D["a1_control"][g], color=color, lw=0.8, label=f"$g$ = {g:g} nA")
+
+ax_a1.set_xlim(0, FREQS[-1])
+ax_a1.set_xlabel(X_FREQ)
+ax_a1.set_ylabel(Y_R2)
+style_legend(ax_a1, ["without sinusoidal input", "with sinusoidal input"], loc="upper right", bbox_to_anchor=(0.8, 1.1),
+             handlelength=1.5)
+ax_a1.legend(title="Coupling strength", title_fontsize=FONT_TINY, loc="upper right", bbox_to_anchor=(1.1, 0.83), handlelength=1.5,
+             fontsize=FONT_TINY, borderaxespad=0.2)
+ax_a1.text(0.38, 0.8, f"$I_0$ = {I0:g} nA", transform=ax_a1.transAxes,
+           ha="center", va="bottom", fontsize=FONT_TINY)
+
+# =============================================================================
+# PANEL a(iv): heatmap of the R^2 without input (negative values shown as zero)
+# =============================================================================
+label_mm(fig, LETTERS[3], ROWS[0] - 6, "(iv)", fontweight="normal")
+NARROWER = 4.0                                  # mm taken off the right side of panel a(iv)
+ax_a2 = axes_mm(fig, COLUMNS[3], ROWS[0], WIDTH - 5 - NARROWER, HEIGHT)
+ax_a2_bar = axes_mm(fig, COLUMNS[3] + WIDTH - 4 - NARROWER, ROWS[0], 1.5, HEIGHT)
+
+r2_control = np.clip(D["a2_control"], 0, None)                  # negative R^2 -> 0; NaN stays NaN
+half = (FREQS[1] - FREQS[0]) / 2
+image = ax_a2.imshow(r2_control, origin="lower", aspect="auto", cmap="Reds", vmin=0, vmax=0.02,
+                     interpolation="nearest",
+                     extent=[FREQS[0] - half, FREQS[-1] + half, -0.5, len(GS) - 0.5])
+
+for spine in ax_a2.spines.values():
+    spine.set_visible(True)
+ax_a2.set_yticks([GS.index(g) for g in G_TICKS], [f"{g:g}" for g in G_TICKS])
+ax_a2.set_xlabel("Target frequency $f$ (Hz)")
+ax_a2.set_ylabel("Coupling strength $g$ (nA)")
+ax_a2.text(0.5, 1.02, f"without sinusoidal input, $I_0$ = {I0:g} nA", transform=ax_a2.transAxes,
+           ha="center", va="bottom", fontsize=FONT_SMALL)
+bar_a2 = fig.colorbar(image, cax=ax_a2_bar, ticks=[0, 0.01, 0.02])
+bar_a2.set_label(Y_R2, fontsize=FONT_SMALL, labelpad=1)
+bar_a2.ax.tick_params(labelsize=FONT_TINY, length=1.5)
+bar_a2.outline.set_linewidth(0.5)
 
 # =============================================================================
 # PANEL b(i): input amplitude

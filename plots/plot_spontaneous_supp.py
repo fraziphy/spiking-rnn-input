@@ -7,8 +7,8 @@ b(i)-(iii) dimensionality versus coupling: for different recording times, the sa
            fourth column
 c(i)-(iii) firing rate, dimensionality and ISI CV versus coupling, one line per
            connection probability
-d(i)       firing rate versus coupling of the rank-1 network, one line per constant current
-d(ii),(iii) firing rate and ISI CV versus coupling, one line per connectivity rank
+d(i)-(iii) ISI CV, firing rate and dimensionality versus coupling, one line per
+           connectivity rank; dotted: the unstructured network
 
 Lines are means over networks with the band of common.band. Every data file
 that was not found is printed at the end.
@@ -46,7 +46,7 @@ I0S = [1.6, 1.7, 1.8, 1.9, 2.0]                 # nA
 PS = [0.1, 0.4, 0.7, 1.0]                       # connection probabilities
 I0_PS = 1.8                                     # nA, constant current of the sweep of p
 RANKS = [1, 2, 3, 5, 10, 20, 50]
-I0_RANKS = 2.0                                  # nA, constant current of the rank sweep
+I0_RANKS = 1.6                                  # nA, constant current of the rank sweep
 RANK_I0S = 1                                    # the rank shown for every constant current
 OPTIONS = {"transient": 1000.0, "duration": 10000.0, "kernel": 5.0,
            "pr_windows": [10000.0], "pr_bins": []}      # the script's other arguments
@@ -223,95 +223,105 @@ for ax in (ax_b1, ax_b2, ax_b3):
             va="bottom", fontsize=FONT_SMALL, linespacing=1.1)
 
 # =============================================================================
-# PANEL c: connection probability
+# PANEL c: connection probability. (i) ISI CV, (ii) firing rate, (iii) dimensionality
 # =============================================================================
 ROW2 = ROWS[1]
 label_mm(fig, LETTERS[0], ROW2 - 6, r"$\mathbf{c}$(i)", fontweight="normal")
 label_mm(fig, LETTERS[1], ROW2 - 6, "(ii)", fontweight="normal")
 label_mm(fig, LETTERS[2], ROW2 - 6, "(iii)", fontweight="normal")
-ax_c1 = axes_mm(fig, COLUMNS[0], ROW2, WIDTH, HEIGHT)       # firing rate
-ax_c2 = axes_mm(fig, COLUMNS[1], ROW2, WIDTH, HEIGHT)       # dimensionality
-ax_c3 = axes_mm(fig, COLUMNS[2], ROW2, WIDTH, HEIGHT)       # ISI CV
+ax_c1 = axes_mm(fig, COLUMNS[0], ROW2, WIDTH, HEIGHT)       # ISI CV
+ax_c2 = axes_mm(fig, COLUMNS[1], ROW2, WIDTH, HEIGHT)       # firing rate
+ax_c3 = axes_mm(fig, COLUMNS[2], ROW2, WIDTH, HEIGHT)       # dimensionality
 
 for p, color in zip(PS, COLORS_P):
     rate, pr, cv = measures(NETS, f"p{p:g}", GS, I0_PS)
-    band(ax_c1, GS, rate, color, label=f"$p$ = {p:g}")
-    band(ax_c2, GS, pr, color, label=f"$p$ = {p:g}")
-    band(ax_c3, GS, cv, color, label=f"$p$ = {p:g}")
+    band(ax_c1, GS, cv, color, label=f"$p$ = {p:g}")
+    band(ax_c2, GS, rate, color, label=f"$p$ = {p:g}")
+    band(ax_c3, GS, pr, color, label=f"$p$ = {p:g}")
 
 ax_c1.set_xlabel("Coupling strength $g$ (nA)")
-ax_c1.set_ylabel("Firing rate (Hz)")
-ax_c1.legend(title="Connection probability", title_fontsize=FONT_TINY, loc="upper left", bbox_to_anchor=(0.05, 0.80), fontsize=FONT_TINY, borderaxespad=0.2)
+ax_c1.set_ylabel("Inter-spike interval CV")
+ax_c1.set_ylim(0, None)
+ax_c1.legend(title="Connection probability", title_fontsize=FONT_TINY, loc="lower right", fontsize=FONT_TINY, borderaxespad=0.2)
 ax_c1.text(0.5, 1.02, f"unstructured network, $I_0$ = {I0_PS:g} nA", transform=ax_c1.transAxes,
            ha="center", va="bottom", fontsize=FONT_SMALL)
 
 ax_c2.set_xlabel("Coupling strength $g$ (nA)")
-ax_c2.set_ylabel("Dimensionality of activity")
-ax_c2.set_ylim(0, None)
-ax_c2.legend(title="Connection probability", title_fontsize=FONT_TINY, loc="lower right", fontsize=FONT_TINY, borderaxespad=0.2)
+ax_c2.set_ylabel("Firing rate (Hz)")
+ax_c2.legend(title="Connection probability", title_fontsize=FONT_TINY, loc="upper left", bbox_to_anchor=(0.05, 0.80), fontsize=FONT_TINY, borderaxespad=0.2)
 ax_c2.text(0.5, 1.02, f"unstructured network, $I_0$ = {I0_PS:g} nA", transform=ax_c2.transAxes,
            ha="center", va="bottom", fontsize=FONT_SMALL)
 
 ax_c3.set_xlabel("Coupling strength $g$ (nA)")
-ax_c3.text(0.5, 1.02, f"unstructured network, $I_0$ = {I0_PS:g} nA", transform=ax_c3.transAxes,
-           ha="center", va="bottom", fontsize=FONT_SMALL)
-ax_c3.set_ylabel("Inter-spike interval CV")
+ax_c3.set_ylabel("Dimensionality of activity")
 ax_c3.set_ylim(0, None)
 ax_c3.legend(title="Connection probability", title_fontsize=FONT_TINY, loc="lower right", fontsize=FONT_TINY, borderaxespad=0.2)
+ax_c3.text(0.5, 1.02, f"unstructured network, $I_0$ = {I0_PS:g} nA", transform=ax_c3.transAxes,
+           ha="center", va="bottom", fontsize=FONT_SMALL)
 
 # =============================================================================
-# PANEL d(i): rank 1 for every constant current; PANELS (ii), (iii): connectivity rank
+# PANEL d: connectivity rank at a weak and at a strong coupling. One dot per network; line:
+# median over the networks; on the right, the unstructured network (dotted: its median).
+# (i) ISI CV, (ii) firing rate, (iii) dimensionality
 # =============================================================================
 ROW3 = ROWS[2]
 label_mm(fig, LETTERS[0], ROW3 - 6, r"$\mathbf{d}$(i)", fontweight="normal")
 label_mm(fig, LETTERS[1], ROW3 - 6, "(ii)", fontweight="normal")
 label_mm(fig, LETTERS[2], ROW3 - 6, "(iii)", fontweight="normal")
 
-ax_d1 = axes_mm(fig, COLUMNS[0], ROW3, WIDTH, HEIGHT)        # firing rate, rank 1, currents
-ax_d2 = axes_mm(fig, COLUMNS[1], ROW3, WIDTH, HEIGHT)        # firing rate, ranks
-ax_d3 = axes_mm(fig, COLUMNS[2], ROW3, WIDTH, HEIGHT)        # ISI CV, ranks
+ax_d1 = axes_mm(fig, COLUMNS[0], ROW3, WIDTH, HEIGHT)        # ISI CV
+ax_d2 = axes_mm(fig, COLUMNS[1], ROW3, WIDTH, HEIGHT)        # firing rate
+ax_d3 = axes_mm(fig, COLUMNS[2], ROW3, WIDTH, HEIGHT)        # dimensionality
 
-# --- rank RANK_I0S, one line per constant current
-for I0, color in zip(I0S, COLORS_I0):
-    rate, _, _ = measures(NETS, f"rank{RANK_I0S}", GS, I0)
-    band(ax_d1, GS, rate, color, label=f"$I_0$ = {I0:g} nA")
+G_RANKS = [0.1, 6.0]                            # nA, the weak and the strong coupling (taken from GS)
+COLORS_G = ["#74c476", "#00441b"]               # light and dark green: weak and strong coupling
+D_SHIFT = 0.17                                  # the two couplings stand side by side in each column
+D_CONNS = [f"rank{rank}" for rank in RANKS] + [CONN]
+x_ranks, x_unstructured = np.arange(len(RANKS)), len(RANKS) + 0.9
 
-ax_d1.set_xlabel("Coupling strength $g$ (nA)")
-ax_d1.set_ylabel("Firing rate (Hz)")
-ax_d1.legend(title="Background input", ncol=2, loc="upper left", title_fontsize=FONT_TINY, fontsize=FONT_TINY,
-             columnspacing=0.8, borderaxespad=0.2, handlelength=1.2)
-ax_d1.text(0.5, 1.02, f"structured network ($R$ = {RANK_I0S})", transform=ax_d1.transAxes,
-          ha="center", va="bottom", fontsize=FONT_SMALL)
+for g_wanted, color, shift in zip(G_RANKS, COLORS_G, (-D_SHIFT, D_SHIFT)):
+    g = min(GS, key=lambda value: abs(value - g_wanted))
+    # arrays (connectivities, networks) of the three quantities at this coupling
+    rate, pr, cv = (np.array(values) for values in zip(*[[quantity[:, 0] for quantity in measures(NETS, conn, [g], I0_RANKS)]
+                                                         for conn in D_CONNS]))
+    for ax, values, name in ((ax_d1, cv, "ISI CV"), (ax_d2, rate, "firing rate"), (ax_d3, pr, "dimensionality")):
+        median = np.array([np.nanmedian(v) if np.isfinite(v).any() else np.nan for v in values])
+        for x, v in zip([*x_ranks, x_unstructured], values):
+            ax.plot(np.full(v.size, x + shift), v, "o", ms=2.0, color=color, alpha=0.45, mew=0, zorder=2)
+        ax.plot(x_ranks + shift, median[:-1], color=color, lw=1.1, zorder=3)
+        ax.plot([x_unstructured + shift - 0.3, x_unstructured + shift + 0.3], [median[-1]] * 2, color=color, lw=1.6,
+                zorder=3, solid_capstyle="butt")
+        ax.axhline(median[-1], color=color, lw=0.5, ls=":", zorder=1)
+        print(f"panel d, {name}, g = {g:g} nA, median over networks: "
+              + ", ".join(f"R={rank}: {m:.3g}" for rank, m in zip(RANKS, median[:-1])) + f", unstructured: {median[-1]:.3g}")
 
-# --- one line per rank, dashed: the unstructured network
-for rank, color in zip(RANKS, COLORS_RANK):
-    rate, _, cv = measures(NETS, f"rank{rank}", GS, I0_RANKS)
-    band(ax_d2, GS, rate, color, label=f"$R$ = {rank}")
-    band(ax_d3, GS, cv, color, label=f"$R$ = {rank}")
-rate, _, cv = measures(NETS, CONN, GS, I0_RANKS)
-band(ax_d2, GS, rate, COLORS_I0[-1], ls=":", label=f"unstr.\n($p$ = {CONN[1:]})")
-band(ax_d3, GS, cv, COLORS_I0[-1], ls=":", label=f"unstr.\n($p$ = {CONN[1:]})")
+for ax, ylabel in ((ax_d1, "Inter-spike interval CV"), (ax_d2, "Firing rate (Hz)"), (ax_d3, "Dimensionality of activity")):
+    ax.set_xticks([*x_ranks, x_unstructured], [str(rank) for rank in RANKS] + ["unstr."])
+    ax.tick_params(axis="x", labelsize=FONT_SMALL)
+    ax.set_xlim(-0.6, x_unstructured + 0.7)
+    ax.set_xlabel("Connectivity rank $R$", x=0.42)
+    ax.set_ylabel(ylabel)
+    ax.set_ylim(0, None)
+    ax.text(0.5, 1.02, f"structured network, $I_0$ = {I0_RANKS:g} nA", transform=ax.transAxes, ha="center",
+            va="bottom", fontsize=FONT_SMALL)
 
-ax_d2.set_xlabel("Coupling strength $g$ (nA)")
-ax_d2.set_ylabel("Firing rate (Hz)")
-ax_d2.legend(title="Connectivity rank", ncol=3, loc="lower right", fontsize=FONT_TINY, title_fontsize=FONT_TINY,
-             columnspacing=0.6, borderaxespad=0.2, handlelength=1.1, handletextpad=0.4, labelspacing=0.3)
-ax_d2.text(0.5, 1.02, f"structured network, $I_0$ = {I0_RANKS:g} nA", transform=ax_d2.transAxes,
-          ha="center", va="bottom", fontsize=FONT_SMALL)
-
-ax_d3.set_xlabel("Coupling strength $g$ (nA)")
-ax_d3.set_ylabel("Inter-spike interval CV")
-ax_d3.set_ylim(0, None)
-ax_d3.legend(title="Connectivity rank", ncol=3, loc="upper left", fontsize=FONT_TINY, title_fontsize=FONT_TINY,
-             columnspacing=0.6, borderaxespad=0.2, handlelength=1.1, handletextpad=0.4, labelspacing=0.3)
-ax_d3.text(0.5, 1.02, f"structured network, $I_0$ = {I0_RANKS:g} nA", transform=ax_d3.transAxes,
-          ha="center", va="bottom", fontsize=FONT_SMALL)
-
-# --- d(i) and d(ii) share the firing-rate axis
-rate_low = min(ax_d1.get_ylim()[0], ax_d2.get_ylim()[0])
-rate_high = max(ax_d1.get_ylim()[1], ax_d2.get_ylim()[1])
-ax_d1.set_ylim(rate_low, rate_high)
-ax_d2.set_ylim(rate_low, rate_high)
+# --- the legends, once, in a strip above the data of (i): the couplings at the left, the marks at the right
+D_HEADROOM = 0.40                               # share of the y range of (i) added on top for the legends
+top = ax_d1.get_ylim()[1]
+ticks = [tick for tick in ax_d1.get_yticks() if 0 <= tick <= top]
+ax_d1.set_ylim(0, (1 + D_HEADROOM) * top)
+ax_d1.set_yticks(ticks)
+legend_g = ax_d1.legend(handles=[plt.Line2D([], [], color=color, lw=1.1, marker="o", ms=2.5, mew=0, label=f"{g:g} nA")
+                                 for g, color in zip(G_RANKS, COLORS_G)],
+                        title="Coupling $g$", loc="upper left", bbox_to_anchor=(0.0, 1.0), fontsize=FONT_TINY,
+                        title_fontsize=FONT_TINY, borderaxespad=0.2, handlelength=1.4, handletextpad=0.4,
+                        labelspacing=0.25)
+ax_d1.add_artist(legend_g)
+ax_d1.legend(handles=[plt.Line2D([], [], color="0.4", ls="none", marker="o", ms=2.5, mew=0, alpha=0.6, label="one network"),
+                      plt.Line2D([], [], color="0.4", lw=1.1, label=f"median ({len(NETS)} networks)"),
+                      plt.Line2D([], [], color="0.4", lw=0.5, ls=":", label="unstructured median")],
+             loc="upper left", bbox_to_anchor=(0.42, 1.0), fontsize=FONT_TINY, borderaxespad=0.2, handlelength=1.4,
+             handletextpad=0.4, labelspacing=0.25)
 # =============================================================================
 # SAVE
 # =============================================================================

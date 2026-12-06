@@ -57,7 +57,7 @@ BANDS = [(2, plt.cm.Blues), (4, plt.cm.Reds)]
 BAND_AMPLITUDES = [0.1, 0.2, 0.3, 0.4]
 I0S, I0_SET, I0_AMPLITUDES = [1.6, 1.8, 2.0], 2, (0.1, 0.3)
 # --- panel b: the fit, shown for the broadband input of main Fig. 3b at its two amplitudes (nA)
-FIT_SET, FIT_AMPLITUDES, FIT_COLOR = 1, (0.06, 0.18), "#6a3d9a"
+FIT_SET, FIT_AMPLITUDES, FIT_COLOR = 1, (0.06, 0.18), "green"
 # --- the y limits of panels a(i), a(ii) and b: None: from the data; (low, high): set by hand,
 # for example to make room for a legend
 YLIM_A1 = None
@@ -251,7 +251,7 @@ g_axis(ax_b, ylim=YLIM_B)
 legend = ax_b.legend(handles=[Line2D([], [], marker="o", ms=2.5, color="k", ls="none",
                                      label="mean over 5\nnetwork realizations"),
                               Line2D([], [], marker="o", ms=3.5, mfc="w", mec="k", mew=0.8, ls="none",
-                                     label="$g^*$, $R^2_{max}$")],
+                                     label="$g$*, $R^2_{max}$")],
                      fontsize=FONT_TINY, loc="upper right", bbox_to_anchor=(1.1, 1.03), handlelength=1.2, handletextpad=0.3, borderaxespad=0.1)
 ax_b.add_artist(legend)
 ax_b.legend(handles=[Line2D([], [], color="k", lw=0.9, label=f"fit, $h$ = {FIT_AMPLITUDES[0]:g} nA"),
@@ -356,8 +356,8 @@ for name, numbers, color in (("slow inputs", SECOND_SLOW, SLOW), ("fast inputs",
         ax_d2.plot(np.nanmean(g_star), np.nanmean(r2_max), marker="*", ms=9, mfc=color, mec="k", mew=0.6, zorder=6)
 if SHOW_CENTROIDS:
     ax_d2.plot([], [], marker="*", ms=6, mfc="0.7", mec="k", mew=0.5, ls="none", label="mean of a class")
-ax_d2.set_xlabel("Optimal coupling $g^*$ (nA)")
-ax_d2.set_ylabel("Maximal encoding $R^2_{max}$")
+ax_d2.set_xlabel("Optimal coupling $g$* (nA)")
+ax_d2.set_ylabel("Encoding $R^2_{max}$")
 
 ax_d2.legend(fontsize=FONT_TINY, loc="upper center", bbox_to_anchor=(0.74, 0.33), handletextpad=0.1, borderaxespad=0.1, labelspacing=0.3)
 

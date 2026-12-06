@@ -30,7 +30,7 @@ from snn.inputs import parse_spec, make_signal          # noqa: E402
 from snn.params import t_stim                           # noqa: E402
 
 FIGURES = ROOT / "figures"
-SLOW, FAST = "#3b6fb6", "#c9453d"                       # colors of slow and fast signals
+SLOW, FAST = "#1f5fbf", "#d62728"                       # colors of slow and fast signals
 MISSING = []                                            # files that were not found
 
 # --- figure style

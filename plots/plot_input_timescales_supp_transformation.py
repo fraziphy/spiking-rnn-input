@@ -99,6 +99,10 @@ for number in (INPUT_SLOW, INPUT_FAST):
         for cls, _ in CLASSES:
             for k, spec in enumerate(designed_outputs("matched", number, R_MAIN, cls, N_E_OUTPUTS)):
                 jobs["conn matched", conn, number, cls, k] = job(set_spec(number, A_SETS), spec, conn=conn)
+# --- d(iii): the encoding of five slow and five fast inputs across connectivities          (NEW)
+for conn in E_CONNS:                                                                          # (NEW)
+    for number in [*C_SLOW_INPUTS, *C_FAST_INPUTS]:                                           # (NEW)
+        jobs["conn encoding", conn, number] = job(set_spec(number, A_SETS), conn=conn)        # (NEW)
 # --- b: the slow input at three correlations
 for r in R_MATCHED:
     for cls, _ in CLASSES:
@@ -113,7 +117,6 @@ print(f"reading {len(jobs)} accuracy curves with {N_WORKERS} process(es)", flush
 D["curves"] = read_curves(jobs, N_WORKERS)
 print(f"fitting {len(D['curves'])} curves", flush=True)
 D["fits"] = fit_curves(D["curves"], GS, N_WORKERS)
-
 # --- a(i): the measured correlation of ordinary outputs with the slow input (signals only)
 rng = np.random.default_rng(0)
 x = make_signal(parse_spec(set_spec(INPUT_SLOW, A_SETS)), "input", t_stim)[:, 0]
@@ -242,16 +245,17 @@ for (number, cls, color, name), dx in zip(((INPUT_SLOW, "slow", SLOW, "one slow 
 ax_a4.set_xticks(range(len(R_ORDINARY)), [f"{r:g}" for r in R_ORDINARY])
 ax_a4.set_xlim(-0.5, len(R_ORDINARY) - 0.5)
 ax_a4.set_xlabel("Input-output correlation $r$")
-ax_a4.set_ylabel("Maximal accuracy $R^2_{max}$")
+ax_a4.set_ylabel("Transformation $R^2_{max}$")
 ax_a4.legend(fontsize=FONT_TINY, loc="upper left", bbox_to_anchor=(0.0, 1.18), handlelength=1.0, handletextpad=0.4, borderaxespad=0.1)
-
+ax_a4.text(0.15, 0.7, "dot: one output\nbar: median", transform=ax_a4.transAxes, ha="left", va="bottom",
+           fontsize=FONT_TINY)
 
 ax_a2.set_ylim(low, high + 0.22 * (high - low))
 # =============================================================================
 # PANEL b: matched outputs of the slow input at three correlations. Dot: one output; bar: median
 # =============================================================================
-for left, x_label, name, quantity, ylabel in ((14, 3, r"$\mathbf{b}$(i)", "r2", "Maximal accuracy $R^2_{max}$"),
-                                              (59, 48, "(ii)", "g", "Optimal coupling $g^*$ (nA)")):
+for left, x_label, name, quantity, ylabel in ((14, 3, r"$\mathbf{b}$(i)", "r2", "Transformation $R^2_{max}$"),
+                                              (59, 48, "(ii)", "g", "Optimal coupling $g$* (nA)")):
     label_mm(fig, x_label, ROWS[1] - 6, name, fontweight="normal")
     ax = axes_mm(fig, left, ROWS[1], 28, H)
     for position, r in enumerate(R_MATCHED):
@@ -279,7 +283,7 @@ for left, x_label, name, quantity, ylabel in ((14, 3, r"$\mathbf{b}$(i)", "r2", 
 # =============================================================================
 for left, x_label, name, quantity, ylabel in (
         (104, 93, r"$\mathbf{c}$(i)", "r2", "Difference in $R^2_{max}$\n(fast $-$ slow output)"),
-        (149, 138, "(ii)", "g", "Difference in $g^*$ (nA)\n(fast $-$ slow output)")):
+        (149, 138, "(ii)", "g", "Difference in $g$* (nA)\n(fast $-$ slow output)")):
     label_mm(fig, x_label, ROWS[1] - 6, name, fontweight="normal")
     ax = axes_mm(fig, left, ROWS[1], 28, H)
     ax.axhline(0, color=GREY, lw=0.6, ls="--", zorder=1)
@@ -299,10 +303,15 @@ for left, x_label, name, quantity, ylabel in (
         ax.text(0.5, 1.12, f"input-output correlation $r$ = {R_MAIN:g}", transform=ax.transAxes, ha="center",
                 va="bottom", fontsize=FONT_SMALL)
 
+    ax.set_xticks(centres, [f"{len(C_SLOW_INPUTS)} slow inputs", f"{len(C_FAST_INPUTS)} fast inputs"])
+    if quantity == "r2":
+        ax.text(0.4, 0.9, "column: one input\ndot: one pair of outputs", transform=ax.transAxes, ha="left",
+                va="bottom", fontsize=FONT_TINY)
+
 # =============================================================================
 # PANEL d: sparsity and rank
 # =============================================================================
-for x_label, name in ((3, r"$\mathbf{d}$(i)"), (38, "(ii)"), (72, "(iii)"), (127, "(iv)")):
+for x_label, name in ((3, r"$\mathbf{d}$(i)"), (38, "(ii)"), (72, r"$\mathbf{e}$(i)"), (127, "(ii)")):
     label_mm(fig, x_label, ROWS[2] - 6, name, fontweight="normal")
 # --- (i) sparsity: encoding of one slow and one fast input for four connection probabilities
 ax_d1 = axes_mm(fig, 14, ROWS[2], 22, H)
@@ -347,19 +356,19 @@ def connectivity_axis(ax, ylabel, title):
     ax.set_title(title, fontsize=FONT_SMALL, pad=3)
 
 
-# --- (iii) the fast input transformed: maximal accuracy, one line and marker per output
+# --- e(i) optimal coupling of the encoding of five slow and five fast inputs, one line and marker per input
 ax_d3 = axes_mm(fig, 83, ROWS[2], 42, H)
-for cls, color in CLASSES:
-    for k, marker in zip(range(N_E_OUTPUTS), E_MARKERS):
-        v = np.array([D["fits"]["conn matched", conn, INPUT_FAST, cls, k]["r2"] for conn in E_CONNS])
+for numbers, color, name in ((C_SLOW_INPUTS, SLOW, "slow inputs"), (C_FAST_INPUTS, FAST, "fast inputs")):
+    for number, marker in zip(numbers, E_MARKERS):                  # one line and marker per input
+        v = np.array([D["fits"]["conn encoding", conn, number]["g"] for conn in E_CONNS])
         style = dict(color=color, lw=0.7, marker=marker, ms=2.4, mfc="w", mew=0.6)
         ax_d3.plot(X_RANK, v[:len(RANKS)], **style)
         ax_d3.plot(X_P, v[len(RANKS):], **style)
         ax_d3.plot([X_RANK[-1], X_P[0]], v[len(RANKS) - 1:len(RANKS) + 1], color=color, lw=0.5, ls=(0, (1, 1.5)), zorder=1)
-    ax_d3.plot([], [], color=color, lw=1.0, label=f"{cls} outputs")
-connectivity_axis(ax_d3, "Maximal transformation $R^2_{max}$", None)
+    ax_d3.plot([], [], color=color, lw=1.0, label=name)
+connectivity_axis(ax_d3, "Optimal coupling $g$* (nA)", None)
 ax_d3.legend(fontsize=FONT_TINY, loc="best", handlelength=1.5)
-# --- (iv) optimal coupling of the transformations: median and range over the outputs
+# --- (ii) optimal coupling of the transformations: median and range over the outputs
 ax_d4 = axes_mm(fig, 138, ROWS[2], 40, H)
 for number, marker, ls, name in ((INPUT_SLOW, "o", "-", "slow input"), (INPUT_FAST, "s", DASHED, "fast input")):
     for (cls, color), dx in zip(CLASSES, (-0.1, 0.1)):
@@ -372,10 +381,10 @@ for number, marker, ls, name in ((INPUT_SLOW, "o", "-", "slow input"), (INPUT_FA
             ax_d4.errorbar(x + dx, median[part], yerr=[median[part] - low[part], high[part] - median[part]], color=color,
                            ls=ls, marker=marker, ms=2.4, mfc="w", lw=0.8, elinewidth=0.5,
                            label=f"{name} to {cls} outputs" if x is X_RANK else None)
-connectivity_axis(ax_d4, "Optimal coupling $g^*$ (nA)", None)
+connectivity_axis(ax_d4, "Optimal coupling $g$* (nA)", None)
 ax_d4.legend(fontsize=FONT_TINY, loc="best", handlelength=2.4, labelspacing=0.1)
 
-ax_d3.text(0.5, 1.12, "fast input transformed", transform=ax_d3.transAxes, ha="center",
+ax_d3.text(0.5, 1.12, "input encoding", transform=ax_d3.transAxes, ha="center",
         va="bottom", fontsize=FONT_SMALL)
 ax_d4.text(0.5, 1.12, "input transformation", transform=ax_d4.transAxes, ha="center",
         va="bottom", fontsize=FONT_SMALL)
